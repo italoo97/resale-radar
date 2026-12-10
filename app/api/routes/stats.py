@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import auth, get_session
-from app.database.models import Deal, Listing, PriceHistory, ProductClass, Variation
+from app.database.models import Deal, PriceHistory, Product, Variation
 
 router = APIRouter(dependencies=[Depends(auth)])
 
@@ -19,10 +19,10 @@ def stats(session: Session = Depends(get_session)):
         return int(session.scalar(q) or 0)
 
     return {
-        "products": cnt(Listing),
-        "classes": cnt(ProductClass),
-        "variations": cnt(Variation),
+        "products": cnt(Product, Product.archived_at.is_(None)),
+        "variations": cnt(Variation, Variation.archived_at.is_(None)),
+        "variations_failing": cnt(Variation, Variation.last_status == "error"),
         "prices": cnt(PriceHistory),
-        "deals": cnt(Deal, Deal.alerted == 1),
+        "deals": cnt(Deal, Deal.alert_status == "sent"),
         "last_seen": session.scalar(select(func.max(PriceHistory.seen_at))),
     }

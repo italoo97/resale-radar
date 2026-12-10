@@ -1,13 +1,11 @@
 """Motor 2 — comparação com marketplaces e alertas."""
 from __future__ import annotations
 
-import json
 import logging
-from dataclasses import asdict
 
 from app import config, database as db, notifications as notifier
 from app.core.matching import normalize, same_product
-from app.core.pricing import ChannelResult, evaluate_channel, worth_it
+from app.core.pricing import ChannelResult, PriceAssessment, evaluate_channel, to_cents, worth_it
 from app.marketplaces import Marketplace
 
 log = logging.getLogger(__name__)
@@ -38,36 +36,30 @@ def compare(product, buy_price: float, markets: list[Marketplace]) -> list[Chann
     return sorted(results, key=lambda r: r.profit, reverse=True)
 
 
-def process_candidate(conn, listing_id: int, buy_price: float, reason: str,
+def process_candidate(conn, variation_id: int, buy_price: float, assessment: PriceAssessment,
                       markets: list[Marketplace]) -> bool:
-    product = db.listing_context(conn, listing_id)
+    product = db.variation_context(conn, variation_id)
     results = compare(product, buy_price, markets)
     best = results[0] if results else None
     good = worth_it(best, config.MIN_MARGIN_PCT, config.MIN_PROFIT)
 
-    prev = db.recent_deal(conn, listing_id, config.REALERT_HOURS)
-    fresh = prev is None or buy_price < prev.buy_price
+    prev = db.recent_alerted_deal(conn, variation_id, config.REALERT_HOURS)
+    fresh = prev is None or to_cents(buy_price) < prev.buy_price_cents
     should_alert = fresh and (good or not markets)
 
-    # Grava como não alertado; só marca depois do envio confirmado.
-    # Se o envio falhar, o dedupe não bloqueia a nova tentativa no próximo ciclo.
-    deal_id = db.insert_deal(
-        conn, listing_id, product["variation_id"], buy_price,
-        best.channel if best else None, best.market_price if best else None,
-        best.profit if best else None, best.margin if best else None,
-        json.dumps({"reason": reason, "channels": [asdict(r) for r in results]}, ensure_ascii=False),
-        0,
-    )
+    # Grava como `pending`; só vira `sent` depois do envio confirmado.
+    # Envio falhou → `failed`, e o dedupe (que só olha `sent`) deixa tentar de novo.
+    deal_id = db.insert_deal(conn, variation_id, buy_price, assessment, results, alert=should_alert)
     conn.commit()
     if not should_alert:
         return False
 
-    text = (notifier.format_deal(product, buy_price, reason, best, results[1:]) if good
-            else notifier.format_drop(product, buy_price, reason))
-    sent = notifier.send(text, listing_id=listing_id, buy_price=buy_price)
-    if sent:
-        db.mark_deal_alerted(conn, deal_id)
-        conn.commit()
-    else:
-        log.warning("alerta não enviado (listing %s); nova tentativa no próximo ciclo", listing_id)
+    text = (notifier.format_deal(product, buy_price, assessment, best, results[1:]) if good
+            else notifier.format_drop(product, buy_price, assessment))
+    # ponytail: o relay/D1 do Worker ainda chama o campo de listing_id; o valor é o id da variação.
+    sent = notifier.send(text, listing_id=variation_id, buy_price=buy_price)
+    db.set_alert_status(conn, deal_id, "sent" if sent else "failed")
+    conn.commit()
+    if not sent:
+        log.warning("alerta não enviado (variação %s); nova tentativa no próximo ciclo", variation_id)
     return sent

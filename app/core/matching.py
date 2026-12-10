@@ -37,3 +37,13 @@ def same_product(ref_title: str, ref_gtin: str | None, cand_title: str,
     if ref_gtin and cand_gtin:
         return ref_gtin.lstrip("0") == cand_gtin.lstrip("0")
     return score(ref_title, cand_title) >= threshold
+
+
+def clean_gtin(raw: str | None) -> str | None:
+    """GTIN-8/12/13/14 com dígito verificador válido; senão None (não contamina o catálogo)."""
+    digits = re.sub(r"\D", "", str(raw or ""))
+    if len(digits) not in (8, 12, 13, 14):
+        return None
+    body, check = digits[:-1], int(digits[-1])
+    total = sum(int(d) * (3 if i % 2 == 0 else 1) for i, d in enumerate(reversed(body)))
+    return digits if (10 - total % 10) % 10 == check else None

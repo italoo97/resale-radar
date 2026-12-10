@@ -54,12 +54,12 @@ def scrape_jsonld(b: Browser, site: dict) -> list[Scraped]:
     out = []
     for entry in site.get("urls", []):
         if isinstance(entry, str):
-            url, target, listing_id, variation_id = entry, None, None, None
+            url, target, variation_id = entry, None, None
         else:
             url = entry["url"]
             target = entry.get("target_price")
-            listing_id = entry.get("listing_id")
             variation_id = entry.get("variation_id")
+        status = "error"
         try:
             page = b.open(url, site.get("wait_for"))
             blocks = page.locator('script[type="application/ld+json"]').all_inner_texts()
@@ -68,11 +68,18 @@ def scrape_jsonld(b: Browser, site: dict) -> list[Scraped]:
             if p and p["price"] and p["title"] and p["available"]:
                 out.append(Scraped(
                     site["name"], url, p["title"], p["price"], p["gtin"], p["image"],
-                    target, listing_id, variation_id,
+                    target, variation_id,
                 ))
+                status = "ok"
+            elif p and not p["available"]:
+                status = "out_of_stock"
+                log.info("[%s] sem estoque: %s", site["name"], url)
             else:
                 log.warning("[%s] sem Product/preço em %s", site["name"], url)
         except Exception as e:  # noqa: BLE001
-            log.error("[%s] erro em %s: %s", site["name"], url, e)
+            log.error("[%s] erro em %s: %s", site["name"], url, type(e).__name__)
+        if status != "ok" and variation_id is not None:
+            # Falha também é informação: o Motor 1 conta e desativa a variação quebrada.
+            out.append(Scraped(site["name"], url, "", None, variation_id=variation_id, status=status))
         pause(site)
     return out

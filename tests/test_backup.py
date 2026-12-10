@@ -31,10 +31,9 @@ def local_db(tmp_path):
     db.get_engine(reset=True)
     with db.connect() as session:
         db.init(session)
-        cid = db.create_product_class(session, "BackupClass")
-        vid = db.create_variation(session, cid, "default")
-        lid = db.create_listing(session, vid, "loja", "https://loja/b", "Item B")
-        db.add_price(session, lid, 42)
+        p, _ = db.get_or_create_product(session, "BackupClass")
+        v, _ = db.upsert_variation(session, p.id, name="default", url="https://loja.com/b", title="Item B")
+        db.add_price(session, v.id, 42)
     yield tmp_path
     config.DB_PATH, config.DATABASE_URL = old
     db.get_engine(reset=True)
@@ -45,8 +44,8 @@ def test_create_local_snapshot(local_db, tmp_path):
     assert Path(meta["sqlite"]).is_file()
     assert Path(meta["json"]).is_file()
     payload = json.loads(Path(meta["json"]).read_text())
-    assert payload["product_classes"][0]["name"] == "BackupClass"
-    assert payload["price_history"][0]["price"] == 42
+    assert payload["products"][0]["name"] == "BackupClass"
+    assert payload["price_history"][0]["price_cents"] == 4200
     assert "kv" in payload
 
 
