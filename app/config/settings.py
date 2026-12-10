@@ -62,3 +62,6 @@ TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 # Portal
 PORTAL_TOKEN = os.getenv("PORTAL_TOKEN", "")
 CORS_ORIGINS = [o for o in os.getenv("CORS_ORIGINS", "*").split(",") if o]
+
+# Webhook Cron/DO → runner (mesmo secret no Wrangler RUNNER_WEBHOOK_SECRET)
+RUNNER_WEBHOOK_SECRET = os.getenv("RUNNER_WEBHOOK_SECRET", "")

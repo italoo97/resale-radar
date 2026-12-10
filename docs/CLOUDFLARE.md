@@ -1,79 +1,68 @@
-# Cloudflare — Worker + D1 + R2 + DO + API read-only
+# Cloudflare — Worker + D1 + R2 + DO scheduler + API read-only
 
 ## Layout
 
 ```
 cloudflare/
-  wrangler.toml
-  package.json
-  .dev.vars.example
+  wrangler.toml              # Cron horário + bindings
   src/
-    index.ts              # entry
-    router.ts             # roteamento
-    auth.ts               # X-Token
-    env.ts / http.ts
-    supabase/client.ts    # PostgREST
-    routes/               # health, deals, products, history, stats
-    scheduler.ts          # DO stub
+    index.ts                 # fetch + scheduled → DO
+    router.ts
+    scheduler/               # CycleScheduler (lock, webhook, hmac)
+    routes/                  # health, deals, products, stats, scheduler
+    supabase/client.ts
   migrations/0001_init.sql
 ```
 
-## API read-only (Supabase)
+## Scheduler (DO + Cron)
 
-Lê o canônico via **PostgREST** (`SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`).  
-Não usa `DATABASE_URL` do Python (pooler) — secrets só em Wrangler / `.dev.vars`.
+| Peça | Papel |
+|---|---|
+| Cron `0 * * * *` | dispara `scheduled()` 1x/hora |
+| DO `CycleScheduler` (nome `global`) | mutex com TTL (`LOCK_TTL_SECONDS`, default 3300) |
+| Webhook assinado | `POST RUNNER_WEBHOOK_URL` com `X-Ofertas-Signature` |
+| Runner | `POST /internal/run-cycle` (FastAPI) verifica HMAC e roda `run_cycle` |
 
-| Método | Path | Auth | Fonte |
-|---|---|---|---|
-| GET | `/health` | não | status + bindings |
-| GET | `/api/deals` | `X-Token` | `deals` (+ listing/variation/class) |
-| GET | `/api/products` | `X-Token` | `listings` |
-| GET | `/api/products/:id/history` | `X-Token` | `price_history` |
-| GET | `/api/stats` | `X-Token` | contagens |
+Se o lock estiver ativo, o tick responde `{ skipped: true, reason: "lock_held" }` — **no máximo 1 ciclo por vez**.
 
-Espelha a API FastAPI local (`app/api/routes/*`) para o portal apontar ao Worker.
+### Endpoints do scheduler
 
-### Auth
-
-Header `X-Token` ou query `?token=` — mesmo contrato de `PORTAL_TOKEN` do Python.  
-Sem `PORTAL_TOKEN` configurado, a API fica aberta (só para dev local).
+| Método | Path | Auth |
+|---|---|---|
+| GET | `/api/scheduler/status` | `X-Token` |
+| POST | `/api/scheduler/tick` | `X-Token` (manual) |
 
 ### Secrets
 
 ```bash
-cp .dev.vars.example .dev.vars   # local
-npx wrangler secret put PORTAL_TOKEN
-npx wrangler secret put SUPABASE_URL
-npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+npx wrangler secret put RUNNER_WEBHOOK_URL      # https://…/internal/run-cycle
+npx wrangler secret put RUNNER_WEBHOOK_SECRET   # = RUNNER_WEBHOOK_SECRET do .env do runner
 ```
 
-`SUPABASE_URL` = `https://<project-ref>.supabase.co` (Settings → API).  
-Service role: uso pessoal / free-tier; não exponha no front.
+APScheduler no `python -m app.cli worker` pode ficar até o Cron/DO estar estável em produção.
 
-## Bindings ops
+## API read-only (Supabase)
 
-| Binding | Tipo | Papel |
+| Método | Path | Auth |
 |---|---|---|
-| `DB` | D1 `ofertas-ops` | kv / locks / deals_recent |
-| `BACKUP` | R2 | backups futuros |
-| `SCHEDULER` | DO `CycleScheduler` | mutex/cron futuro |
+| GET | `/health` | não |
+| GET | `/api/deals` | `X-Token` |
+| GET | `/api/products` | `X-Token` |
+| GET | `/api/products/:id/history` | `X-Token` |
+| GET | `/api/stats` | `X-Token` |
+
+Secrets: `PORTAL_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (ver `.dev.vars.example`).
 
 ## Smoke
 
 ```bash
 cd cloudflare
-npm install
-npm run smoke                 # D1 local + deploy --dry-run
-node --test test/auth.test.mjs
-npx wrangler dev              # /health, /api/* com .dev.vars
+npm run smoke
+node --test test/*.test.mjs
 ```
-
-## Portal
-
-No campo URL da API do `portal/`, use a URL do Worker (`*.workers.dev` ou custom) e o mesmo `PORTAL_TOKEN`.
 
 ## Fora de escopo (todos seguintes)
 
-- Cron + webhook do runner (`do-scheduler`)
-- Telegram / MCP no Worker
-- Sync runner → Supabase (já no Python: `app/sync`)
+- Telegram via Worker (`telegram-no-worker`)
+- MCP HTTP (`mcp-grok-remote`)
+- Backup R2 (`r2-backup`)

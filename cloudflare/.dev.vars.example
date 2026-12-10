@@ -2,3 +2,5 @@
 PORTAL_TOKEN=troque-por-uma-senha-longa
 SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=
+RUNNER_WEBHOOK_URL=https://your-tunnel.example/internal/run-cycle
+RUNNER_WEBHOOK_SECRET=mesmo-segredo-do-runner

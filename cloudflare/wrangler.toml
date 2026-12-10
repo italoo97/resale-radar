@@ -1,9 +1,5 @@
-# Worker ofertas — API read-only (Supabase) + ops D1/R2/DO.
-# Secrets (não commitar): PORTAL_TOKEN, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
-#   npx wrangler secret put PORTAL_TOKEN
-#   npx wrangler secret put SUPABASE_URL
-#   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-# Local: copie .dev.vars.example → .dev.vars
+# Worker ofertas — API read-only + Cron → DO mutex → webhook runner.
+# Secrets: PORTAL_TOKEN, SUPABASE_*, RUNNER_WEBHOOK_URL, RUNNER_WEBHOOK_SECRET
 name = "ofertas"
 main = "src/index.ts"
 compatibility_date = "2024-12-01"
@@ -11,9 +7,13 @@ workers_dev = true
 
 [vars]
 SERVICE = "ofertas"
-STAGE = "api-read"
+STAGE = "do-scheduler"
+LOCK_TTL_SECONDS = "3300"
 
-# Ops leve (kv / locks / deals recentes). NÃO guarda price_history canônico.
+# 1x por hora — alinhado a HUNT_INTERVAL_MIN=60; DO garante no máx. 1 ciclo.
+[triggers]
+crons = ["0 * * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "ofertas-ops"

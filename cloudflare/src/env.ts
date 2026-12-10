@@ -5,10 +5,16 @@ export interface Env {
   SCHEDULER: DurableObjectNamespace;
   SERVICE: string;
   STAGE: string;
+  /** TTL do mutex de ciclo (segundos). Default 3300 (~55 min). */
+  LOCK_TTL_SECONDS?: string;
   /** Token do portal (secret). Vazio = auth desligada (só local/dev). */
   PORTAL_TOKEN?: string;
   /** https://<ref>.supabase.co */
   SUPABASE_URL?: string;
   /** Service role ou anon com SELECT liberado (secret). */
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  /** URL do runner que recebe POST hunt-once assinado. */
+  RUNNER_WEBHOOK_URL?: string;
+  /** Segredo HMAC compartilhado com o runner. */
+  RUNNER_WEBHOOK_SECRET?: string;
 }
