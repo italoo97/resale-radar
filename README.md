@@ -61,8 +61,9 @@ Enquanto nenhum marketplace estiver configurado, o sistema já avisa as quedas d
 
 A fonte do Motor 1 é o catálogo no DB (`product_class` → `variation` → `listing`), não `sites.yaml`.
 Use o MCP (`python -m app.mcp`) com `register_product_class`, `register_variation` e `register_listing` (ver [docs/MCP.md](docs/MCP.md)).
-O ciclo (`hunt-once`) lê só listings `enabled` e grava `price_history` por listing.
-Mantenha o `HUNT_INTERVAL_MIN` gentil (60 min ou mais) e respeite os termos de uso das lojas.
+O ciclo (`hunt-once` manual ou webhook do Cron+DO) lê só listings `enabled` e grava `price_history` por listing.
+O `worker` local só faz backup periódico — o hunt horário vem do Cloudflare Cron + Durable Object.
+Mantenha o intervalo do Cron gentil (60 min ou mais) e respeite os termos de uso das lojas.
 
 ## 4. Subir na Oracle Always Free
 

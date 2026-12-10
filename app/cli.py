@@ -1,7 +1,7 @@
 """Linha de comando.
 
-  python -m app.cli worker         # agendador (hunt + backup periódico)
-  python -m app.cli hunt-once      # um ciclo agora
+  python -m app.cli worker         # agendador de backup periódico (hunt via CF Cron+DO)
+  python -m app.cli hunt-once      # um ciclo agora (manual)
   python -m app.cli sync-supabase  # upsert SQLite → Supabase
   python -m app.cli backup-r2      # snapshot local (+ upload R2 se creds)
   python -m app.cli ml-auth        # autoriza o Mercado Livre (1ª vez)
@@ -20,17 +20,16 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 
 def worker() -> None:
+    """Só backup periódico. O hunt é disparado pelo Cron + DO (ADR 001)."""
     from apscheduler.schedulers.blocking import BlockingScheduler
     sched = BlockingScheduler(timezone="America/Sao_Paulo")
-    sched.add_job(engines.run_cycle, "interval", minutes=config.HUNT_INTERVAL_MIN,
-                  max_instances=1, coalesce=True, next_run_time=__import__("datetime").datetime.now())
     sched.add_job(
         run_backup, "interval", hours=config.BACKUP_INTERVAL_HOURS,
         max_instances=1, coalesce=True, id="backup-r2",
     )
     logging.info(
-        "worker iniciado: hunt a cada %d min; backup a cada %d h",
-        config.HUNT_INTERVAL_MIN, config.BACKUP_INTERVAL_HOURS,
+        "worker iniciado: backup a cada %d h (hunt via Cloudflare Cron+DO)",
+        config.BACKUP_INTERVAL_HOURS,
     )
     sched.start()
 

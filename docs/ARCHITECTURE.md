@@ -1,7 +1,7 @@
 # Arquitetura
 
 Documento de arquitetura do MVP e do **alvo híbrido** (ver [ADR 001](adr/001-arquitetura-hibrida.md)).  
-Hoje o código ainda roda o ciclo inteiro na VM (APScheduler + SQLite + FastAPI). O ADR fixa para onde vamos sem mudar aplicação nesta etapa.
+O hunt é agendado só pelo **Cron + Durable Object** (webhook no runner). O `worker` local (APScheduler) fica só com backup periódico; `hunt-once` permanece para disparo manual.
 
 ## Visão geral — alvo híbrido
 
@@ -38,7 +38,7 @@ flowchart LR
 |---|---|---|
 | Scraper browser (Playwright) | Host free com Chromium | Motor 1 / `mode: list` / páginas JS |
 | Fetch JSON-LD | Worker (opcional) | Só HTML/JSON-LD estático suficiente |
-| Scheduler / mutex | Durable Object + Cron | 1 ciclo por vez; aposenta APScheduler |
+| Scheduler / mutex | Durable Object + Cron | 1 ciclo por vez; APScheduler local só backup |
 | Ops leve | D1 | kv, tokens, locks, deals recentes |
 | Histórico de preços | **Supabase** | Canônico; portal e MCP leem daqui |
 | Cache local do ciclo | SQLite no runner | Como hoje em `data/ofertas.db` |
@@ -47,12 +47,13 @@ flowchart LR
 | Agente | MCP | Tools para Grok/Cursor |
 | Alertas | Telegram | Mantido |
 
-**MVP atual (ainda no código):** Docker Compose na VM — `worker` (APScheduler) + `api` (FastAPI) compartilhando `./data`, acesso externo via Cloudflare Tunnel/Pages. Ver diagrama legado abaixo.
+**Runner na VM:** Docker Compose — `worker` (APScheduler **só backup**) + `api` (FastAPI, webhook `/internal/run-cycle`) compartilhando `./data`; hunt via Cron+DO. Ver diagrama abaixo.
 
 ```mermaid
 flowchart LR
-    subgraph VM["VM — estado atual do código"]
-        W["worker<br/>APScheduler"] --> M1["Motor 1"]
+    subgraph VM["VM — runner"]
+        W["worker<br/>backup only"] --> R2L["snapshot local/R2"]
+        WH0["webhook run-cycle"] --> M1["Motor 1"]
         M1 -->|candidatos| M2["Motor 2"]
         M1 & M2 --> DB[(SQLite)]
         API0["api FastAPI"] --> DB
@@ -99,7 +100,7 @@ Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e par
 | `app/notifications/` | Telegram | sim |
 | `app/api/` | FastAPI + `routes/` (deals, products, stats, health) | não |
 | `app/mcp/` | stdio + streamable-http; `tools/` + `service` + `ops` | via DB / hunt |
-| `app/cli.py` | `worker`, `hunt-once`, `ml-auth`, testes manuais | — |
+| `app/cli.py` | `worker` (backup), `hunt-once` (manual), `ml-auth`, testes | — |
 
 Entrypoints: `python -m app.cli …`, `python -m app.mcp`, `uvicorn app.api:app`.
 
@@ -165,7 +166,7 @@ Cloudflare Worker: [CLOUDFLARE.md](CLOUDFLARE.md) — API, Cron/DO, Telegram, re
 | Fetch JSON-LD no Worker só se HTML estático bastar | Evita falso “100% no CF” em lojas JS/anti-bot | Site a site, após smoke |
 | Supabase = histórico canônico; D1 = ops leve | Séries longas e SQL do portal vs limites do D1 free | Volume mínimo extremo |
 | SQLite no runner como cache | Zero ops no ciclo local; sync depois | Vários runners → só Supabase |
-| DO + Cron no lugar do APScheduler | Mutex distribuído sem Redis | — |
+| DO + Cron agenda o hunt; APScheduler só backup | Um agendador de ciclo (ADR 001); backup local separado | — |
 | R2 para backup | 10 GB free; restore simples | — |
 | MCP para Grok/Cursor | Agente usa deals/histórico sem UI | — |
 | Mediana dos anúncios | outlier não distorce | — |
