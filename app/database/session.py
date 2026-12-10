@@ -19,6 +19,8 @@ _engine: Engine | None = None
 _SessionLocal: sessionmaker[Session] | None = None
 _remote_engine: Engine | None = None
 _RemoteSessionLocal: sessionmaker[Session] | None = None
+_inited_urls: set[str] = set()
+_remote_upgraded_urls: set[str] = set()
 
 
 def now() -> str:
@@ -87,6 +89,7 @@ def get_engine(url: str | None = None, *, reset: bool = False) -> Engine:
             _engine.dispose()
         _engine = None
         _SessionLocal = None
+        _inited_urls.clear()
     if _engine is None:
         _engine = _make_engine(url or database_url())
         _SessionLocal = sessionmaker(bind=_engine, autoflush=False, autocommit=False, future=True)
@@ -101,6 +104,7 @@ def get_remote_engine(*, reset: bool = False) -> Engine | None:
             _remote_engine.dispose()
         _remote_engine = None
         _RemoteSessionLocal = None
+        _remote_upgraded_urls.clear()
     remote = remote_database_url()
     if not remote:
         return None
@@ -187,18 +191,29 @@ def upgrade_to_head(url: str | None = None) -> None:
 
 
 def upgrade_remote_to_head() -> None:
-    """Aplica migrations no remoto (DATABASE_URL / Supabase)."""
+    """Aplica migrations no remoto (DATABASE_URL / Supabase). No-op se já rodou nesta URL."""
     remote = remote_database_url()
     if not remote:
         raise RuntimeError("DATABASE_URL não configurado")
+    if remote in _remote_upgraded_urls:
+        return
     engine = get_remote_engine()
     assert engine is not None
     _run_alembic_upgrade(engine, remote)
+    _remote_upgraded_urls.add(remote)
 
 
 def init(session: Session | None = None) -> None:
-    """Garante schema local via Alembic + migração de dados legados."""
+    """Garante schema local via Alembic + migração de dados legados.
+
+    Memoiza por URL do engine: chamadas seguintes na mesma URL são no-op.
+    `get_engine(reset=True)` limpa a memória (testes com DB temporário).
+    """
     from app.database.migrate import migrate_legacy_products
+
+    url = str(get_engine().url)
+    if url in _inited_urls:
+        return
 
     upgrade_to_head()
     own = session is None
@@ -209,6 +224,7 @@ def init(session: Session | None = None) -> None:
         migrate_legacy_products(session)
         if own:
             session.commit()
+        _inited_urls.add(url)
     except Exception:
         if own:
             session.rollback()
