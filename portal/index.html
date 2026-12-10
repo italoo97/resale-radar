@@ -87,19 +87,23 @@ function save() { store.set('api', ($('api').value || '').trim()); store.set('to
 function tab(t) { current = t; ['deals','all','prod'].forEach(x => $('t-'+x).classList.toggle('on', x===t)); load(); }
 
 function dealCard(d) {
-  const ch = (d.details.channels || []).map(c =>
-    `<span class="pill">${esc(c.channel)}: ${brl(c.market_price)} · lucro ${brl(c.profit)}</span>`).join(' ');
+  const ch = (d.quotes || []).map(c =>
+    `<span class="pill">${esc(c.channel)}: ${brl(c.median_price)} · lucro ${brl(c.profit)}</span>`).join(' ');
+  const ctx = [['normal', d.normal_price], ['mínima', d.min_price], ['outras lojas', d.market_price]]
+    .filter(([, v]) => v != null).map(([k, v]) => `${k} ${brl(v)}`).join(' · ');
   return `<div class="card">
-    <a href="${safeHref(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>
-    <div class="row"><span>Compra <b>${brl(d.buy_price)}</b> em ${esc(d.site)}</span>
+    <a href="${safeHref(d.url)}" target="_blank" rel="noopener">${esc(d.product_name)} — ${esc(d.variation_name)}</a>
+    <div class="row"><span>Compra <b>${brl(d.buy_price)}</b> em ${esc(d.store)}</span>
       ${d.profit != null ? `<span class="profit">Lucro ${brl(d.profit)} (${Math.round(d.margin*100)}%) via ${esc(d.best_channel)}</span>` : '<span class="mut">sem comparação</span>'}</div>
-    <div class="row mut">${esc(d.details.reason)} · ${when(d.created_at)}</div>
+    <div class="row mut">${esc(d.reason)} · ${when(d.created_at)}</div>
+    ${ctx ? `<div class="row mut">${esc(ctx)}</div>` : ''}
     <div class="row">${ch}</div></div>`;
 }
 function prodCard(p) {
-  return `<div class="card"><a href="${safeHref(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>
-    <div class="row"><span>${brl(p.last_price)}</span><span class="mut">${esc(p.site)}</span>
-    ${p.target_price ? `<span class="pill">alvo ${brl(p.target_price)}</span>` : ''}
+  const st = p.last_status === 'ok' ? '' : `<span class="pill">${esc(p.last_status)}</span>`;
+  return `<div class="card"><a href="${safeHref(p.url)}" target="_blank" rel="noopener">${esc(p.product_name)} — ${esc(p.name)}</a>
+    <div class="row"><span>${brl(p.last_price)}</span><span class="mut">${esc(p.store)}</span>
+    ${p.target_price ? `<span class="pill">alvo ${brl(p.target_price)}</span>` : ''}${st}
     <span class="mut">atualizado ${when(p.updated_at)}</span></div></div>`;
 }
 
