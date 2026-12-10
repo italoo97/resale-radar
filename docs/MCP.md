@@ -71,15 +71,24 @@ Mesmo bloco em `claude_desktop_config.json` (`mcpServers.ofertas`).
 
 ## HTTP — Grok (e clientes remotos)
 
+O MCP HTTP **não tem autenticação própria**. Só exponha atrás do **Cloudflare Access** (service token). Nunca use `--host 0.0.0.0` sem Access na frente.
+
 ```bash
-# bind local; exponha com tunnel (cloudflared) se o Grok estiver na nuvem
+# bind só em loopback; a borda pública fica no Access + tunnel
 MCP_ALLOW_HUNT=0 python -m app.mcp --transport streamable-http --host 127.0.0.1 --port 8765 --path /mcp
 ```
 
-Endpoint MCP: `http://127.0.0.1:8765/mcp` (ou URL do tunnel).
+### Cloudflare Access (passo a passo curto)
+
+1. No Zero Trust: **Access → Applications → Add an application → Self-hosted**.
+2. Hostname público (ex.: `mcp.seudominio.com`) apontando via Tunnel para `http://127.0.0.1:8765`.
+3. Policy: Service Auth (service token) — crie o token e guarde Client ID / Client Secret.
+4. No cliente MCP (Grok), chame `https://mcp.seudominio.com/mcp` com os headers `CF-Access-Client-Id` e `CF-Access-Client-Secret`.
+
+Endpoint local: `http://127.0.0.1:8765/mcp`. Remoto: só a URL atrás do Access.
 
 No conector MCP do **Grok**, use a URL streamable-http (não stdio).  
-O Worker Cloudflare **não** embute o protocolo MCP completo nesta etapa — o bridge HTTP é o processo Python no runner (free host / tunnel). Ver [CLOUDFLARE.md](CLOUDFLARE.md).
+O Worker Cloudflare **não** embute o protocolo MCP completo nesta etapa — o bridge HTTP é o processo Python no runner. Ver [CLOUDFLARE.md](CLOUDFLARE.md).
 
 Variáveis:
 

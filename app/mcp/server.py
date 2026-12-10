@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 
 from mcp.server.mcpserver import MCPServer
 
 from app.mcp.tools import register_all
+
+log = logging.getLogger(__name__)
 
 
 def create_server() -> MCPServer:
@@ -42,6 +45,13 @@ def main(argv: list[str] | None = None) -> None:
         help="Path HTTP (streamable-http), default /mcp",
     )
     args = parser.parse_args(argv)
+
+    if args.transport != "stdio" and args.host not in ("127.0.0.1", "localhost", "::1"):
+        log.warning(
+            "MCP HTTP em host não-loopback (%s): exponha só atrás do Cloudflare Access "
+            "(service token). Nunca use 0.0.0.0 sem Access.",
+            args.host,
+        )
 
     if args.transport == "stdio":
         mcp.run(transport="stdio")
