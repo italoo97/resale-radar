@@ -8,7 +8,7 @@ Nota: o remoto GitHub está em **object-format=sha256** (vazio assim criado). O 
 
 | Branch | Role |
 |---|---|
-| **`main`** | Produção. Push aqui dispara **Deploy** (Fly + Cloudflare Worker) depois dos testes. |
+| **`main`** | Produção. Push aqui dispara **Deploy** (Fly) depois dos testes. Worker Cloudflare via **Git Builds**. |
 | `fix/security-hardening` | Tip do hardening de segurança (pode alinhar com `main`). |
 | `cursor/*-d608` | Branches de agent/feature; CI roda, **não** faz deploy. |
 | `fix/**` | Fixes; CI only. |
@@ -20,12 +20,12 @@ Fluxo: trabalhe em `cursor/…` ou `fix/…` → PR → merge em **`main`** → 
 | File | When | What |
 |---|---|---|
 | `.github/workflows/ci.yml` | PR + push em `main` / `fix/**` / `cursor/**` | `pytest` + `cloudflare` `npm test` |
-| `.github/workflows/deploy.yml` | Push em **`main`** (+ `workflow_dispatch`) | Mesmos testes → `wrangler deploy` + `flyctl deploy --remote-only` |
+| `.github/workflows/deploy.yml` | Push em **`main`** (+ `workflow_dispatch`) | Mesmos testes → `flyctl deploy --remote-only` (Worker fica no Cloudflare Git Builds) |
 
 Apps alvo (já existentes na conta; IDs no repo, secrets fora do git):
 
-- Fly: **`ofertas-runner`** (`fly.toml`, região `gru`)
-- Worker: **`ofertas`** (`cloudflare/wrangler.toml` → `ofertas.italoo97.workers.dev`)
+- Fly: **`ofertas-runner`** (`fly.toml`, região `gru`) — deploy via Actions
+- Worker: **`ofertas`** (`cloudflare/wrangler.toml` → `ofertas.italoo97.workers.dev`) — deploy via Cloudflare Git Builds
 
 ## Secrets do GitHub (obrigatórios para Deploy)
 
@@ -34,8 +34,6 @@ Crie em **Settings → Secrets and variables → Actions**. **Não** cole tokens
 | Secret | Como obter | Uso |
 |---|---|---|
 | `FLY_API_TOKEN` | Com Fly CLI logado localmente: `fly tokens create deploy -x 999999h` (copie o token uma vez). Conta atual: `italohugodf39@gmail.com` via `fly auth whoami`. Preferir **Repository secret**. Se estiver só como **Environment secret**, o environment deve chamar-se `FLY_API_TOKEN` (o job `deploy-fly` usa `environment: FLY_API_TOKEN`) **e** o secret dentro dele também `FLY_API_TOKEN`. | `flyctl deploy` |
-| `CLOUDFLARE_API_TOKEN` | Cloudflare Dashboard → My Profile → API Tokens → Create Token. Template **Edit Cloudflare Workers** (ou custom com Workers Scripts Edit + Account read). | `wrangler deploy` |
-| `CLOUDFLARE_ACCOUNT_ID` | Dashboard → qualquer domínio/Workers → Account ID (barra lateral direita), **ou** `npx wrangler whoami` com login local. | conta do Wrangler |
 
 Os secrets de **runtime** (Telegram, `PORTAL_TOKEN`, `RUNNER_WEBHOOK_*`, `SUPABASE_*`, R2, etc.) **não** vão no GitHub Actions: ficam no Fly (`fly secrets`) e no Worker (`wrangler secret put`). O deploy só atualiza o código; não redefine esses valores.
 
@@ -51,9 +49,9 @@ Os secrets de **runtime** (Telegram, `PORTAL_TOKEN`, `RUNNER_WEBHOOK_*`, `SUPABA
 # remote (uma vez)
 git remote add origin git@github.com:italoo97/resale-radar.git   # se ainda não existir
 
-# depois de adicionar os 3 secrets no GitHub:
+# depois de adicionar FLY_API_TOKEN no GitHub:
 git push -u origin main
-# Actions → Deploy deve ficar verde; senão o log indica secret ausente.
+# Actions → Deploy (Fly) deve ficar verde; Worker sobe pelo Cloudflare Git Builds.
 ```
 
 Verificação pós-deploy:
