@@ -1,8 +1,9 @@
 """Linha de comando.
 
-  python -m app.cli worker         # roda o agendador (fica em loop)
+  python -m app.cli worker         # agendador (hunt + backup periódico)
   python -m app.cli hunt-once      # um ciclo agora
   python -m app.cli sync-supabase  # upsert SQLite → Supabase
+  python -m app.cli backup-r2      # snapshot local (+ upload R2 se creds)
   python -m app.cli ml-auth        # autoriza o Mercado Livre (1ª vez)
   python -m app.cli test-market "iphone 15 128gb"
   python -m app.cli test-telegram
@@ -11,6 +12,7 @@ import logging
 import sys
 
 from app import config, database as db, notifications as notifier
+from app.backup import run_backup
 from app.scraping import engines
 from app.sync import sync_to_supabase
 
@@ -22,7 +24,14 @@ def worker() -> None:
     sched = BlockingScheduler(timezone="America/Sao_Paulo")
     sched.add_job(engines.run_cycle, "interval", minutes=config.HUNT_INTERVAL_MIN,
                   max_instances=1, coalesce=True, next_run_time=__import__("datetime").datetime.now())
-    logging.info("worker iniciado: ciclo a cada %d min", config.HUNT_INTERVAL_MIN)
+    sched.add_job(
+        run_backup, "interval", hours=config.BACKUP_INTERVAL_HOURS,
+        max_instances=1, coalesce=True, id="backup-r2",
+    )
+    logging.info(
+        "worker iniciado: hunt a cada %d min; backup a cada %d h",
+        config.HUNT_INTERVAL_MIN, config.BACKUP_INTERVAL_HOURS,
+    )
     sched.start()
 
 
@@ -58,6 +67,8 @@ def main() -> None:
         print(engines.run_cycle())
     elif cmd == "sync-supabase":
         print(sync_to_supabase())
+    elif cmd == "backup-r2":
+        print(run_backup())
     elif cmd == "ml-auth":
         ml_auth()
     elif cmd == "test-market":

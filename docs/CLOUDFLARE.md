@@ -59,6 +59,7 @@ cd cloudflare && npm run smoke
 O protocolo MCP HTTP/stdio roda no **runner Python** (`python -m app.mcp`), não no Worker.  
 Grok → tunnel/`streamable-http`; Cursor/Claude → stdio. Ver [MCP.md](MCP.md).
 
-## Fora de escopo
+## Backup R2
 
-- Backup R2 (`r2-backup`)
+Snapshot no runner (`app/backup` / `backup-r2`); retenção no Worker (`15 3 * * *`).  
+Ver [BACKUP.md](BACKUP.md).

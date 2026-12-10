@@ -7,6 +7,7 @@ import { handleHistory, handleProducts } from "./routes/products";
 import { handleStats } from "./routes/stats";
 import { handleSchedulerStatus, handleSchedulerTick } from "./routes/scheduler";
 import { handleTelegramAlert } from "./routes/telegram";
+import { handleBackupRetain } from "./routes/backup";
 import { missingSupabaseResponse, supabaseConfigured, SupabaseError } from "./supabase/client";
 
 const HISTORY_RE = /^\/api\/products\/(\d+)\/history$/;
@@ -25,6 +26,9 @@ export async function route(request: Request, env: Env): Promise<Response> {
   // Runner → Worker (HMAC), sem X-Token do portal
   if (request.method === "POST" && path === "/internal/telegram/alert") {
     return handleTelegramAlert(request, env);
+  }
+  if (request.method === "POST" && path === "/internal/backup/retain") {
+    return handleBackupRetain(request, env);
   }
 
   // Smoke bindings — sem auth

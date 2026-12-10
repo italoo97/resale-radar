@@ -149,7 +149,7 @@ Catálogo: [ADR 002](adr/002-catalogo-via-mcp.md). `db.init` migra `products` fl
 
 **Onde vive no alvo:** schema canônico no Supabase; SQLite espelha no runner; D1 só kv/locks/índice curto — não substitui `price_history`.  
 Conexão / Alembic / quirks do Session pooler: [SUPABASE.md](SUPABASE.md).  
-Cloudflare Worker: [CLOUDFLARE.md](CLOUDFLARE.md) — API `/api/*`, Cron/DO, Telegram `/internal/telegram/alert` (dedupe D1/Supabase).
+Cloudflare Worker: [CLOUDFLARE.md](CLOUDFLARE.md) — API, Cron/DO, Telegram, retenção R2. Backup/restore: [BACKUP.md](BACKUP.md).
 
 ## Adicionar um marketplace
 

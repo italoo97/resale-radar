@@ -22,4 +22,7 @@ export interface Env {
   /** Bot Telegram (secret) — envio no Worker. */
   TELEGRAM_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
+  /** Retenção R2 (stamps a manter). */
+  BACKUP_RETAIN_COUNT?: string;
+  BACKUP_PREFIX?: string;
 }

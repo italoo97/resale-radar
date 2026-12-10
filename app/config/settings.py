@@ -70,3 +70,13 @@ RUNNER_WEBHOOK_SECRET = os.getenv("RUNNER_WEBHOOK_SECRET", "")
 
 # MCP: liberar run_hunt_once (1/true/yes)
 MCP_ALLOW_HUNT = os.getenv("MCP_ALLOW_HUNT", "").strip().lower() in ("1", "true", "yes")
+
+# Backup → Cloudflare R2 (S3 API). Vazio = só snapshot local.
+R2_ACCOUNT_ID = os.getenv("R2_ACCOUNT_ID", "")
+R2_ACCESS_KEY_ID = os.getenv("R2_ACCESS_KEY_ID", "")
+R2_SECRET_ACCESS_KEY = os.getenv("R2_SECRET_ACCESS_KEY", "")
+R2_BUCKET = os.getenv("R2_BUCKET", "ofertas-backups")
+R2_ENDPOINT = os.getenv("R2_ENDPOINT", "")  # opcional; default https://<account>.r2.cloudflarestorage.com
+BACKUP_PREFIX = os.getenv("BACKUP_PREFIX", "backups")
+BACKUP_RETAIN_COUNT = _i("BACKUP_RETAIN_COUNT", 7)
+BACKUP_INTERVAL_HOURS = _i("BACKUP_INTERVAL_HOURS", 24)

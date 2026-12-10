@@ -7,13 +7,15 @@ workers_dev = true
 
 [vars]
 SERVICE = "ofertas"
-STAGE = "telegram-worker"
+STAGE = "r2-backup"
 LOCK_TTL_SECONDS = "3300"
 REALERT_HOURS = "24"
+BACKUP_RETAIN_COUNT = "7"
+BACKUP_PREFIX = "backups"
 
-# 1x por hora — alinhado a HUNT_INTERVAL_MIN=60; DO garante no máx. 1 ciclo.
+# Hunt horário + retenção R2 diária 03:15 UTC.
 [triggers]
-crons = ["0 * * * *"]
+crons = ["0 * * * *", "15 3 * * *"]
 
 [[d1_databases]]
 binding = "DB"
