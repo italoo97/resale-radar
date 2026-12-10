@@ -1,18 +1,16 @@
-"""Registro MCP da tool list_deals."""
+"""Tool MCP: list_deals."""
 from __future__ import annotations
 
 from mcp.server.mcpserver import MCPServer
 
-from .handler import handle
-
-TOOL_NAME = "list_deals"
+from app.mcp import ops
 
 
 def register(server: MCPServer) -> None:
     @server.tool(
-        name=TOOL_NAME,
+        name="list_deals",
         description="Lista deals recentes (alertados por padrão).",
     )
     def list_deals(only_good: bool = True, limit: int = 50):
         """Deals do cache local (sync Supabase à parte)."""
-        return handle(only_good, limit)
+        return ops.list_deals(only_good=only_good, limit=limit)

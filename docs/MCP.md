@@ -8,7 +8,7 @@ Servidor MCP único (`app/mcp`) para os dois clientes:
 | **Grok** (e Claude remoto) | **streamable-http** | `python -m app.mcp --transport streamable-http` + URL `/mcp` |
 | Ambos | SSE | `--transport sse` se o cliente exigir |
 
-Não há lógica de tool em `__init__.py` — cada tool é pasta `handler.py` + `register.py`.
+Cada tool é um módulo `app/mcp/tools/<nome>.py` com `register(server)`; o decorator chama `service`/`ops` direto. Descoberta automática via `pkgutil` (sem lista manual).
 
 ## Layout
 
@@ -17,9 +17,15 @@ app/mcp/
   server.py          # create_server + CLI transport
   service.py         # catálogo
   ops.py             # deals / history / hunt / telegram
-  tools/<nome>/      # uma pasta por tool
+  tools/<nome>.py    # um módulo por tool (register)
   __main__.py
 ```
+
+## Como criar uma tool nova
+
+1. Crie `app/mcp/tools/<nome>.py` com `def register(server):` e `@server.tool(...)`.
+2. No decorator, chame `service` ou `ops` (não acesse o banco na tool).
+3. Reinicie o MCP — a descoberta automática registra o módulo novo.
 
 ## Tools
 

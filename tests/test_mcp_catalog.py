@@ -63,7 +63,7 @@ def test_register_rejects_bad_input():
 def test_mcp_tools_registered():
     tools = asyncio.run(mcp.list_tools())
     names = {t.name for t in tools}
-    assert names >= {
+    expected = {
         "register_product_class",
         "register_variation",
         "register_listing",
@@ -73,6 +73,7 @@ def test_mcp_tools_registered():
         "run_hunt_once",
         "test_telegram",
     }
+    assert names == expected
 
 
 def test_ops_deals_history_and_hunt_guard(monkeypatch):

@@ -1,16 +1,14 @@
-"""Registro MCP da tool register_listing."""
+"""Tool MCP: register_listing."""
 from __future__ import annotations
 
 from mcp.server.mcpserver import MCPServer
 
-from .handler import handle
-
-TOOL_NAME = "register_listing"
+from app.mcp import service
 
 
 def register(server: MCPServer) -> None:
     @server.tool(
-        name=TOOL_NAME,
+        name="register_listing",
         description="Cadastra URL/loja a monitorar para uma variação (Amazon, Extra, ML...).",
     )
     def register_listing(
@@ -23,6 +21,6 @@ def register(server: MCPServer) -> None:
         enabled: bool = True,
     ):
         """Registra listing (URL por loja). URL deve ser única."""
-        return handle(
+        return service.register_listing(
             variation_id, site, url, title, image, target_price, enabled
         )
