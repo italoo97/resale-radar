@@ -13,3 +13,5 @@ class Scraped:
     gtin: str | None = None
     image: str | None = None
     target_price: float | None = None
+    listing_id: int | None = None
+    variation_id: int | None = None

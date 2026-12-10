@@ -8,7 +8,7 @@ Princípio: **custo zero até provar que funciona**. Cada fase só começa quand
 - [ ] Bot do Telegram criado e `test-telegram` ok
 - [ ] Pedir acesso à **Shopee Afiliados** (aprovação manual, de 5 a 15 dias: é o gargalo)
 - [ ] App no **Mercado Livre Developers** + `ml-auth`
-- [ ] 5 a 10 URLs reais em `config/sites.yaml`, rodando `hunt-once` no PC por alguns dias
+- [ ] 5 a 10 listings reais via MCP (`register_*`), rodando `hunt-once` no PC por alguns dias
 - [ ] Subir na Oracle Always Free
 
 **Critério para avançar:** em 2 semanas, pelo menos alguns alertas por semana que você olharia e diria "isso é bom mesmo".

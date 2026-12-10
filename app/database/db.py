@@ -19,8 +19,10 @@ from app.database.repository import (  # noqa: F401
     insert_deal,
     kv_get,
     kv_set,
+    list_active_listings,
     listing_context,
     recent_deal,
+    record_listing_observation,
     upsert_product,
     upsert_scraped_listing,
 )

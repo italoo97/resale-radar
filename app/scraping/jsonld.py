@@ -53,15 +53,23 @@ def parse_jsonld_blocks(blocks: list[str]) -> dict | None:
 def scrape_jsonld(b: Browser, site: dict) -> list[Scraped]:
     out = []
     for entry in site.get("urls", []):
-        url = entry if isinstance(entry, str) else entry["url"]
-        target = None if isinstance(entry, str) else entry.get("target_price")
+        if isinstance(entry, str):
+            url, target, listing_id, variation_id = entry, None, None, None
+        else:
+            url = entry["url"]
+            target = entry.get("target_price")
+            listing_id = entry.get("listing_id")
+            variation_id = entry.get("variation_id")
         try:
             page = b.open(url, site.get("wait_for"))
             blocks = page.locator('script[type="application/ld+json"]').all_inner_texts()
             page.close()
             p = parse_jsonld_blocks(blocks)
             if p and p["price"] and p["title"] and p["available"]:
-                out.append(Scraped(site["name"], url, p["title"], p["price"], p["gtin"], p["image"], target))
+                out.append(Scraped(
+                    site["name"], url, p["title"], p["price"], p["gtin"], p["image"],
+                    target, listing_id, variation_id,
+                ))
             else:
                 log.warning("[%s] sem Product/preço em %s", site["name"], url)
         except Exception as e:  # noqa: BLE001

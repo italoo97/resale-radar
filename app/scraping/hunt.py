@@ -11,14 +11,30 @@ log = logging.getLogger(__name__)
 
 
 def hunt(conn, items: list[Scraped]) -> list[tuple[int, float, str]]:
-    """Registra preços e devolve candidatos (listing_id, preço, motivo)."""
+    """Registra preços por listing e devolve candidatos (listing_id, preço, motivo)."""
     candidates = []
     for it in items:
-        lid = db.upsert_product(conn, it.site, it.url, it.title, it.price, it.gtin, it.image, it.target_price)
+        if it.listing_id is not None:
+            lid = it.listing_id
+            db.record_listing_observation(
+                conn, lid, it.price, title=it.title, image=it.image, gtin=it.gtin,
+            )
+            target = it.target_price
+            if target is None:
+                ctx = db.listing_context(conn, lid)
+                target = ctx["target_price"] if ctx else None
+        else:
+            # Fallback (testes / legado): cria catálogo a partir da URL raspada.
+            lid = db.upsert_product(
+                conn, it.site, it.url, it.title, it.price, it.gtin, it.image, it.target_price,
+            )
+            target = it.target_price
+
         hist = db.history_prices(conn, lid, config.HISTORY_DAYS)
         db.add_price(conn, lid, it.price)
-        hit, reason = is_below_normal(it.price, hist, config.DROP_PCT,
-                                      config.MIN_HISTORY_POINTS, it.target_price)
+        hit, reason = is_below_normal(
+            it.price, hist, config.DROP_PCT, config.MIN_HISTORY_POINTS, target,
+        )
         if hit:
             candidates.append((lid, it.price, reason))
     conn.commit()

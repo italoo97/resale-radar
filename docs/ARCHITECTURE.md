@@ -57,18 +57,18 @@ flowchart LR
         M1 & M2 --> DB[(SQLite)]
         API0["api FastAPI"] --> DB
     end
-    SITES0["sites.yaml"] -->|Playwright| M1
+    CAT0["listings enabled<br/>no SQLite"] -->|Playwright| M1
     M2 --> TG0["Telegram"]
     CF0["Tunnel / Pages"] --> API0
 ```
 
 ## O ciclo (`engines.run_cycle`)
 
-1. **Coleta** (`scraper.py`): abre cada URL de `config/sites.yaml` num Chromium headless.
+1. **Coleta** (`scraping/listings.py` + `scraper.py`): lê **listings `enabled`** do catálogo (SQLite) e abre cada URL num Chromium headless (modo `jsonld` por padrão). `config/sites.yaml` é legado/fixture (`legacy_sites.load_sites`), não a fonte de produto.
    - `jsonld`: lê o `schema.org/Product` da página. Não precisa de seletor.
-   - `list`: extrai cards de uma página de listagem via seletores CSS.
+   - `list`: extrai cards de uma página de listagem via seletores CSS (legado YAML).
    - **Alvo:** se a loja entregar JSON-LD em HTML estático, a coleta pode ir no Worker via `fetch`; caso contrário permanece no Playwright.
-2. **Motor 1** (`engines.hunt` + `pricing.is_below_normal`): grava o preço no histórico e marca como candidato se:
+2. **Motor 1** (`engines.hunt` + `pricing.is_below_normal`): atualiza o listing (e `price_history` por listing) e marca como candidato se:
    - preço ≤ `target_price` do item, ou
    - preço ≤ média dos últimos `HISTORY_DAYS` × (1 − `DROP_PCT`), com pelo menos `MIN_HISTORY_POINTS` coletas.
 3. **Motor 2** (`engines.compare`): para cada candidato, busca em cada marketplace habilitado
@@ -93,7 +93,7 @@ Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e par
 | `app/config/` | `.env` / settings | não |
 | `app/core/` | `pricing`, `matching` (regras puras) | não |
 | `app/database/` | `session` / `repository` / `migrate` / `models` + Alembic | não |
-| `app/scraping/` | `browser`, `jsonld`, `list_mode`, `hunt`, `compare`, `cycle` | sim |
+| `app/scraping/` | `listings`, `browser`, `jsonld`, `list_mode`, `hunt`, `compare`, `cycle`, `legacy_sites` | sim |
 | `app/marketplaces/` | ML, Shopee (`enabled` / `search`) | sim |
 | `app/notifications/` | Telegram | sim |
 | `app/api/` | FastAPI + `routes/` (deals, products, stats, health) | não |

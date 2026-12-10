@@ -42,6 +42,41 @@ def get_listing_by_url(session: Session, url: str) -> Listing | None:
     return session.scalar(select(Listing).where(Listing.url == url))
 
 
+def list_active_listings(session: Session) -> list[Listing]:
+    """Listings com enabled=1 (fonte do ciclo do scraper)."""
+    return list(
+        session.scalars(
+            select(Listing).where(Listing.enabled == 1).order_by(Listing.id)
+        ).all()
+    )
+
+
+def record_listing_observation(
+    session: Session,
+    listing_id: int,
+    price: float,
+    *,
+    title: str | None = None,
+    image: str | None = None,
+    gtin: str | None = None,
+) -> None:
+    """Atualiza last_price / metadados de um listing já cadastrado (sem criar catálogo)."""
+    listing = session.get(Listing, listing_id)
+    if listing is None:
+        raise ValueError(f"listing_id={listing_id} não existe")
+    ts = now()
+    listing.last_price = price
+    listing.updated_at = ts
+    if title:
+        listing.title = title
+    if image is not None:
+        listing.image = image
+    if gtin and listing.variation.gtin is None:
+        listing.variation.gtin = gtin
+        listing.variation.updated_at = ts
+    session.flush()
+
+
 def listing_context(session: Session, listing_id: int) -> dict | None:
     """Listing + variation + class como dict (Motor 2 / Telegram)."""
     listing = session.get(Listing, listing_id)

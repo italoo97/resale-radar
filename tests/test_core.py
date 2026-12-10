@@ -157,6 +157,94 @@ def test_drop_only_alert_is_deduped(monkeypatch):
     assert len(sent) == 1 and "A&amp;B &lt;4L&gt;" in sent[0]
 
 
+def _with_fresh_db(fn):
+    """Roda `fn` num SQLite isolado e restaura o engine do módulo."""
+    path = os.path.join(tempfile.mkdtemp(), "iso.db")
+    old_path, old_url = config.DB_PATH, config.DATABASE_URL
+    config.DB_PATH = path
+    config.DATABASE_URL = ""
+    db.get_engine(reset=True)
+    try:
+        return fn()
+    finally:
+        config.DB_PATH = old_path
+        config.DATABASE_URL = old_url
+        db.get_engine(db.database_url(), reset=True)
+
+
+def test_cycle_uses_active_listings_not_yaml(monkeypatch):
+    """run_cycle() sem items lê listings enabled do DB e monta jobs jsonld."""
+    captured = {}
+
+    def fake_scrape(sites):
+        captured["sites"] = sites
+        return []
+
+    monkeypatch.setattr("app.scraping.cycle.scrape_all", fake_scrape)
+    monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
+
+    def body():
+        with db.connect() as session:
+            db.init(session)
+            cid = db.create_product_class(session, "Headset")
+            vid = db.create_variation(session, cid, "default")
+            lid = db.create_listing(
+                session, vid, "amazon", "https://amazon/hs-1", "Headset Pro", target_price=200,
+            )
+            db.create_listing(
+                session, vid, "extra", "https://extra/hs-off", "Off", enabled=False,
+            )
+            session.commit()
+
+        summary = engines.run_cycle()
+        assert summary["scraped"] == 0 and summary["candidates"] == 0
+        assert len(captured["sites"]) == 1
+        job = captured["sites"][0]
+        assert job["name"] == "amazon" and job["mode"] == "jsonld"
+        assert job["urls"] == [{
+            "url": "https://amazon/hs-1",
+            "target_price": 200,
+            "listing_id": lid,
+            "variation_id": vid,
+        }]
+
+    _with_fresh_db(body)
+
+
+def test_hunt_updates_price_history_for_registered_listing(monkeypatch):
+    monkeypatch.setattr("app.scraping.compare.notifier.send", lambda t: True)
+    monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
+
+    def body():
+        with db.connect() as session:
+            db.init(session)
+            cid = db.create_product_class(session, "Console")
+            vid = db.create_variation(session, cid, "1TB")
+            lid = db.create_listing(
+                session, vid, "loja", "https://loja/console-1tb", "Console 1TB", target_price=3500,
+            )
+            session.commit()
+
+        item = lambda p: Scraped(  # noqa: E731
+            "loja", "https://loja/console-1tb", "Console 1TB", p,
+            listing_id=lid, variation_id=vid, target_price=3500,
+        )
+        for price in (4000, 3900, 3800):
+            assert engines.run_cycle(items=[item(price)])["candidates"] == 0
+        drop = engines.run_cycle(items=[item(3000)])
+        assert drop["candidates"] == 1 and drop["alerts"] == 1
+
+        with db.connect() as session:
+            listing = session.get(ListingModel, lid)
+            assert listing is not None and listing.last_price == 3000
+            assert db.history_prices(session, lid, 30) == [4000, 3900, 3800, 3000]
+            assert len(session.scalars(select(ListingModel)).all()) == 1
+            deal = session.scalars(select(Deal).where(Deal.listing_id == lid)).first()
+            assert deal is not None and deal.variation_id == vid
+
+    _with_fresh_db(body)
+
+
 def test_api():
     from fastapi.testclient import TestClient
     from app.api import app

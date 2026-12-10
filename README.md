@@ -5,8 +5,8 @@ Monitora lojas, detecta preços abaixo do normal e compara com Mercado Livre e S
 📐 [Arquitetura](docs/ARCHITECTURE.md) · 🗺️ [Roadmap](docs/ROADMAP.md) · 🔌 [MCP catálogo](docs/MCP.md)
 
 Dois motores:
-- **Motor 1 (caçador)** visita os sites que você listar em `config/sites.yaml`, guarda o histórico de preços e marca como candidato o produto que cair X% abaixo da média dele (ou abaixo de um preço-alvo).
-- **Motor 2 (comparador)** busca cada candidato no Mercado Livre e na Shopee, casa o produto pelo EAN ou pelo título, calcula o lucro líquido depois das taxas e manda alerta no Telegram se valer a pena.
+- **Motor 1 (caçador)** visita os **listings ativos** do catálogo (MCP → DB), guarda `price_history` por listing e marca como candidato o que cair X% abaixo da média (ou abaixo de `target_price`).
+- **Motor 2 (comparador)** busca cada candidato no Mercado Livre e na Shopee, casa o produto pelo EAN ou pelo título (ancorado na **variation**), calcula o lucro líquido depois das taxas e manda alerta no Telegram se valer a pena.
 
 ```
 app/
@@ -14,12 +14,12 @@ app/
   config/             settings (.env)
   core/               pricing, matching
   database/           session, repository, migrate, models
-  scraping/           browser, jsonld, list_mode, hunt, compare, cycle
+  scraping/           listings, browser, jsonld, hunt, compare, cycle
   marketplaces/       ML, Shopee
   notifications/      telegram
   api/                FastAPI + routes/  → uvicorn app.api:app
   mcp/                server, service, schemas, tools/  → python -m app.mcp
-portal/  config/sites.yaml  alembic/  docs/  tests/
+portal/  alembic/  docs/  tests/
 ```
 
 O `.env` é lido automaticamente, tanto local quanto no Docker.
@@ -57,11 +57,12 @@ O Motor 1 precisa de pelo menos 3 coletas (`MIN_HISTORY_POINTS`) para saber o qu
 
 Enquanto nenhum marketplace estiver configurado, o sistema já avisa as quedas de preço do Motor 1, uma vez por produto e de novo só se o preço cair mais.
 
-## 3. Configurar os sites
+## 3. Cadastrar o catálogo (MCP)
 
-Comece pelo **modo jsonld**: cole URLs de páginas de produto. Quase toda loja publica o schema.org/Product, então não precisa de seletor nenhum.
-Depois use o **modo list** para varrer páginas de ofertas inteiras. Pegue os seletores com Inspecionar elemento no navegador.
-Mantenha o `delay` e o `HUNT_INTERVAL_MIN` gentis (60 min ou mais), respeite os termos de uso dos sites e evite páginas que exigem login.
+A fonte do Motor 1 é o catálogo no DB (`product_class` → `variation` → `listing`), não `sites.yaml`.
+Use o MCP (`python -m app.mcp`) com `register_product_class`, `register_variation` e `register_listing` (ver [docs/MCP.md](docs/MCP.md)).
+O ciclo (`hunt-once`) lê só listings `enabled` e grava `price_history` por listing.
+Mantenha o `HUNT_INTERVAL_MIN` gentil (60 min ou mais) e respeite os termos de uso das lojas.
 
 ## 4. Subir na Oracle Always Free
 
