@@ -1,48 +1,53 @@
-# MCP — catálogo de ofertas
+# MCP — Grok **e** Claude / Cursor
 
-Servidor MCP **stdio** modular para Grok / Claude / Cursor cadastrarem o que monitorar:
+Servidor MCP único (`app/mcp`) para os dois clientes:
 
-`product_class` → `variation` → `listing`
+| Cliente | Transporte | Como conectar |
+|---|---|---|
+| **Claude / Cursor** | **stdio** (recomendado) | `python -m app.mcp` no `mcpServers` |
+| **Grok** (e Claude remoto) | **streamable-http** | `python -m app.mcp --transport streamable-http` + URL `/mcp` |
+| Ambos | SSE | `--transport sse` se o cliente exigir |
+
+Não há lógica de tool em `__init__.py` — cada tool é pasta `handler.py` + `register.py`.
 
 ## Layout
 
 ```
 app/mcp/
-  server.py       # MCPServer + main (stdio)
-  schemas.py      # TypedDicts de resposta
-  service.py      # lógica de catálogo (sem protocolo)
-  tools/
-    __init__.py                 # TOOL_PACKAGES + register_all
-    register_product_class/     # uma pasta por tool
-    register_variation/
-    register_listing/
-    list_catalog/
-  __main__.py     # python -m app.mcp
-```
-
-Nova tool: pasta `app/mcp/tools/<nome>/` com `handler.py` + `register.py` (`__init__.py` só reexporta); acrescente o nome em `TOOL_PACKAGES`.
-
-## Rodar
-
-```bash
-python -m app.mcp
+  server.py          # create_server + CLI transport
+  service.py         # catálogo
+  ops.py             # deals / history / hunt / telegram
+  tools/<nome>/      # uma pasta por tool
+  __main__.py
 ```
 
 ## Tools
 
-| Tool | Função |
+| Tool | Papel |
 |---|---|
-| `register_product_class` | `name` → cria classe (ex. PlayStation 5) |
-| `register_variation` | `class_id`, `name`, `gtin?` → variação (ex. 1TB) |
-| `register_listing` | `variation_id`, `site`, `url`, `title`, `target_price?`, `enabled?` |
-| `list_catalog` | `class_id?` → árvore classes → variações → listings |
+| `register_product_class` | cria classe |
+| `register_variation` | variação (+ gtin?) |
+| `register_listing` | URL/loja a monitorar |
+| `list_catalog` | árvore class → variation → listing |
+| `list_deals` | deals (alertados por padrão) |
+| `get_listing_history` | histórico por `listing_id` |
+| `run_hunt_once` | **guarded**: `MCP_ALLOW_HUNT=1` **e** `confirm=true` |
+| `test_telegram` | smoke do canal de alertas |
 
-## Cursor
+## Stdio — Claude / Cursor
+
+```bash
+python -m app.mcp
+# ou
+python -m app.mcp --transport stdio
+```
+
+### Cursor (`mcp.json` / settings)
 
 ```json
 {
   "mcpServers": {
-    "ofertas-catalog": {
+    "ofertas": {
       "command": "/Users/italosantos/Desktop/Python/ofertas/.venv/bin/python",
       "args": ["-m", "app.mcp"],
       "cwd": "/Users/italosantos/Desktop/Python/ofertas",
@@ -54,12 +59,37 @@ python -m app.mcp
 }
 ```
 
-## Teste rápido sem cliente
+### Claude Desktop
+
+Mesmo bloco em `claude_desktop_config.json` (`mcpServers.ofertas`).
+
+## HTTP — Grok (e clientes remotos)
+
+```bash
+# bind local; exponha com tunnel (cloudflared) se o Grok estiver na nuvem
+MCP_ALLOW_HUNT=0 python -m app.mcp --transport streamable-http --host 127.0.0.1 --port 8765 --path /mcp
+```
+
+Endpoint MCP: `http://127.0.0.1:8765/mcp` (ou URL do tunnel).
+
+No conector MCP do **Grok**, use a URL streamable-http (não stdio).  
+O Worker Cloudflare **não** embute o protocolo MCP completo nesta etapa — o bridge HTTP é o processo Python no runner (free host / tunnel). Ver [CLOUDFLARE.md](CLOUDFLARE.md).
+
+Variáveis:
+
+| Env | Efeito |
+|---|---|
+| `MCP_TRANSPORT` | `stdio` / `streamable-http` / `sse` |
+| `MCP_HOST` / `MCP_PORT` / `MCP_PATH` | bind HTTP |
+| `MCP_ALLOW_HUNT` | `1` para liberar `run_hunt_once` |
+
+## Teste sem cliente
 
 ```bash
 python -c "
-from app.mcp.service import register_product_class, list_catalog
-print(register_product_class('Demo Class'))
+from app.mcp.ops import list_deals
+from app.mcp.service import list_catalog
 print(list_catalog())
+print(list_deals(limit=5))
 "
 ```

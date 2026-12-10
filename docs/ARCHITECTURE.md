@@ -98,7 +98,7 @@ Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e par
 | `app/marketplaces/` | ML, Shopee (`enabled` / `search`) | sim |
 | `app/notifications/` | Telegram | sim |
 | `app/api/` | FastAPI + `routes/` (deals, products, stats, health) | não |
-| `app/mcp/` | `server` + `tools/` + `service` + `schemas` | via DB |
+| `app/mcp/` | stdio + streamable-http; `tools/` + `service` + `ops` | via DB / hunt |
 | `app/cli.py` | `worker`, `hunt-once`, `ml-auth`, testes manuais | — |
 
 Entrypoints: `python -m app.cli …`, `python -m app.mcp`, `uvicorn app.api:app`.

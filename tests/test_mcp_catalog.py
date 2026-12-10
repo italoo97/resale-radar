@@ -68,4 +68,33 @@ def test_mcp_tools_registered():
         "register_variation",
         "register_listing",
         "list_catalog",
+        "list_deals",
+        "get_listing_history",
+        "run_hunt_once",
+        "test_telegram",
     }
+
+
+def test_ops_deals_history_and_hunt_guard(monkeypatch):
+    from app.mcp import ops
+
+    c = register_product_class_impl("Cam")
+    v = register_variation_impl(c["id"], "default")
+    l = register_listing_impl(v["id"], "loja", "https://loja/cam", "Cam X", target_price=10)
+    with db.connect() as session:
+        db.add_price(session, l["id"], 9)
+        db.insert_deal(session, l["id"], v["id"], 9, None, None, None, None, "{}", 1)
+
+    deals = ops.list_deals(only_good=True, limit=10)
+    assert deals["count"] >= 1
+    hist = ops.get_listing_history(l["id"])
+    assert hist["count"] == 1 and hist["history"][0]["price"] == 9
+
+    monkeypatch.setattr(config, "MCP_ALLOW_HUNT", False)
+    with pytest.raises(PermissionError):
+        ops.run_hunt_once(confirm=True)
+    monkeypatch.setattr(config, "MCP_ALLOW_HUNT", True)
+    with pytest.raises(ValueError, match="confirm"):
+        ops.run_hunt_once(confirm=False)
+    monkeypatch.setattr("app.scraping.engines.run_cycle", lambda: {"scraped": 0})
+    assert ops.run_hunt_once(confirm=True)["ok"] is True

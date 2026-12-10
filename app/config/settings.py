@@ -67,3 +67,6 @@ CORS_ORIGINS = [o for o in os.getenv("CORS_ORIGINS", "*").split(",") if o]
 
 # Webhook Cron/DO → runner (mesmo secret no Wrangler RUNNER_WEBHOOK_SECRET)
 RUNNER_WEBHOOK_SECRET = os.getenv("RUNNER_WEBHOOK_SECRET", "")
+
+# MCP: liberar run_hunt_once (1/true/yes)
+MCP_ALLOW_HUNT = os.getenv("MCP_ALLOW_HUNT", "").strip().lower() in ("1", "true", "yes")

@@ -14,6 +14,10 @@ TOOL_PACKAGES = (
     "register_variation",
     "register_listing",
     "list_catalog",
+    "list_deals",
+    "get_listing_history",
+    "run_hunt_once",
+    "test_telegram",
 )
 
 

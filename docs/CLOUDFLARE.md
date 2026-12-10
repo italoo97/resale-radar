@@ -54,7 +54,11 @@ Cron `0 * * * *` → DO `CycleScheduler` (mutex) → webhook `POST /internal/run
 cd cloudflare && npm run smoke
 ```
 
+## MCP (Grok + Claude)
+
+O protocolo MCP HTTP/stdio roda no **runner Python** (`python -m app.mcp`), não no Worker.  
+Grok → tunnel/`streamable-http`; Cursor/Claude → stdio. Ver [MCP.md](MCP.md).
+
 ## Fora de escopo
 
-- MCP HTTP (`mcp-grok-remote`)
 - Backup R2 (`r2-backup`)
