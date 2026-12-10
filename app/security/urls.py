@@ -1,9 +1,16 @@
 """Validação de URLs públicas (anti-SSRF) para navegação Playwright e MCP."""
 from __future__ import annotations
 
+import functools
 import ipaddress
 import socket
 from urllib.parse import urlparse
+
+
+@functools.lru_cache(maxsize=1024)
+def _resolve_host_ips(host: str, port: int) -> tuple[str, ...]:
+    infos = socket.getaddrinfo(host, port)
+    return tuple(info[4][0] for info in infos)
 
 
 def assert_public_http_url(url: str) -> None:
@@ -22,16 +29,16 @@ def assert_public_http_url(url: str) -> None:
     if not host:
         raise ValueError("hostname obrigatório")
 
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
     try:
-        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+        addrs = _resolve_host_ips(host, port)
     except socket.gaierror as e:
         raise ValueError(f"DNS falhou para {host}: {e}") from e
 
-    if not infos:
+    if not addrs:
         raise ValueError(f"DNS sem endereços para {host}")
 
-    for info in infos:
-        sockaddr = info[4]
-        ip = ipaddress.ip_address(sockaddr[0])
+    for addr in addrs:
+        ip = ipaddress.ip_address(addr)
         if not ip.is_global:
             raise ValueError(f"destino não público: {ip}")

@@ -17,11 +17,18 @@ from app.security.urls import assert_public_http_url
     ],
 )
 def test_assert_public_http_url_rejects(url):
+    from app.security.urls import _resolve_host_ips
+
+    _resolve_host_ips.cache_clear()
     with pytest.raises(ValueError):
         assert_public_http_url(url)
 
 
 def test_assert_public_http_url_accepts_public(monkeypatch):
+    from app.security.urls import _resolve_host_ips
+
+    _resolve_host_ips.cache_clear()
+
     def fake_getaddrinfo(host, port, *a, **k):
         assert host == "example.com"
         return [(None, None, None, None, ("93.184.216.34", port))]

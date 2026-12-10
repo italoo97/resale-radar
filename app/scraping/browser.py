@@ -29,11 +29,13 @@ class Browser:
 
     def _route(self, route):
         req = route.request
-        if req.is_navigation_request():
-            try:
-                assert_public_http_url(req.url)
-            except ValueError:
-                return route.abort()
+        # Valida todas as requisições (não só navigation).
+        # ponytail: o pedido redirecionado ainda é enviado, mas a resposta não é lida;
+        # a evolução é um proxy de saída.
+        try:
+            assert_public_http_url(req.url)
+        except ValueError:
+            return route.abort()
         if req.resource_type in ("image", "font", "media"):
             return route.abort()
         return route.continue_()
@@ -45,6 +47,12 @@ class Browser:
     def open(self, url: str, wait_for: str | None = None):
         page = self.ctx.new_page()
         page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        # Route não cobre o destino final de redirects — revalida page.url.
+        try:
+            assert_public_http_url(page.url)
+        except ValueError:
+            page.close()
+            raise
         if wait_for:
             page.wait_for_selector(wait_for, timeout=20000)
         else:
