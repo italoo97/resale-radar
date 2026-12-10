@@ -50,6 +50,7 @@ const store = { get:k=>{try{return localStorage.getItem(k)||''}catch{return ''}}
 $('api').value = store.get('api'); $('tok').value = store.get('tok');
 let current = 'deals';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeHref = u => { const s = String(u ?? ''); return /^https?:\/\//i.test(s) ? esc(s) : '#'; };
 const brl = v => v == null ? '—' : v.toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
 const when = s => s ? new Date(s).toLocaleString('pt-BR') : '—';
 
@@ -66,14 +67,14 @@ function dealCard(d) {
   const ch = (d.details.channels || []).map(c =>
     `<span class="pill">${esc(c.channel)}: ${brl(c.market_price)} · lucro ${brl(c.profit)}</span>`).join(' ');
   return `<div class="card">
-    <a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>
+    <a href="${safeHref(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>
     <div class="row"><span>Compra <b>${brl(d.buy_price)}</b> em ${esc(d.site)}</span>
       ${d.profit != null ? `<span class="profit">Lucro ${brl(d.profit)} (${Math.round(d.margin*100)}%) via ${esc(d.best_channel)}</span>` : '<span class="mut">sem comparação</span>'}</div>
     <div class="row mut">${esc(d.details.reason)} · ${when(d.created_at)}</div>
     <div class="row">${ch}</div></div>`;
 }
 function prodCard(p) {
-  return `<div class="card"><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>
+  return `<div class="card"><a href="${safeHref(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>
     <div class="row"><span>${brl(p.last_price)}</span><span class="mut">${esc(p.site)}</span>
     ${p.target_price ? `<span class="pill">alvo ${brl(p.target_price)}</span>` : ''}
     <span class="mut">atualizado ${when(p.updated_at)}</span></div></div>`;

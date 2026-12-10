@@ -5,6 +5,8 @@ import os
 import random
 import time
 
+from app.security.urls import assert_public_http_url
+
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/131.0 Safari/537.36")
 
@@ -18,9 +20,19 @@ class Browser:
             executable_path=os.getenv("CHROMIUM_PATH") or None)
         self.ctx = self._browser.new_context(user_agent=UA, locale="pt-BR",
                                              viewport={"width": 1366, "height": 900})
-        self.ctx.route("**/*", lambda r: r.abort()
-                       if r.request.resource_type in ("image", "font", "media") else r.continue_())
+        self.ctx.route("**/*", self._route)
         return self
+
+    def _route(self, route):
+        req = route.request
+        if req.is_navigation_request():
+            try:
+                assert_public_http_url(req.url)
+            except ValueError:
+                return route.abort()
+        if req.resource_type in ("image", "font", "media"):
+            return route.abort()
+        return route.continue_()
 
     def __exit__(self, *a):
         self._browser.close()

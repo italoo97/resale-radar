@@ -55,6 +55,9 @@ def register_listing(
     title = (title or "").strip()
     if not site or not url or not title:
         raise ValueError("site, url e title são obrigatórios")
+    from app.security.urls import assert_public_http_url
+
+    assert_public_http_url(url)
     with db.connect() as session:
         db.init(session)
         var = session.get(Variation, variation_id)

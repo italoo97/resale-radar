@@ -28,6 +28,15 @@ def _isolated_db(tmp_path):
     db.get_engine(db.database_url(), reset=True)
 
 
+@pytest.fixture(autouse=True)
+def _public_dns(monkeypatch):
+    """Listings de teste usam hosts fictícios; simula DNS público."""
+    monkeypatch.setattr(
+        "app.security.urls.socket.getaddrinfo",
+        lambda host, port, *a, **k: [(None, None, None, None, ("93.184.216.34", port))],
+    )
+
+
 def test_register_and_list_catalog():
     c = register_product_class("PlayStation 5")
     assert c["id"] and c["name"] == "PlayStation 5"
