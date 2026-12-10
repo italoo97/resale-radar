@@ -33,7 +33,7 @@ Crie em **Settings → Secrets and variables → Actions**. **Não** cole tokens
 
 | Secret | Como obter | Uso |
 |---|---|---|
-| `FLY_API_TOKEN` | Com Fly CLI logado localmente: `fly tokens create deploy -x 999999h` (copie o token uma vez). Conta atual: `italohugodf39@gmail.com` via `fly auth whoami`. | `flyctl deploy` |
+| `FLY_API_TOKEN` | Com Fly CLI logado localmente: `fly tokens create deploy -x 999999h` (copie o token uma vez). Conta atual: `italohugodf39@gmail.com` via `fly auth whoami`. Preferir **Repository secret**. Se estiver só como **Environment secret**, o environment deve chamar-se `FLY_API_TOKEN` (o job `deploy-fly` usa `environment: FLY_API_TOKEN`) **e** o secret dentro dele também `FLY_API_TOKEN`. | `flyctl deploy` |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare Dashboard → My Profile → API Tokens → Create Token. Template **Edit Cloudflare Workers** (ou custom com Workers Scripts Edit + Account read). | `wrangler deploy` |
 | `CLOUDFLARE_ACCOUNT_ID` | Dashboard → qualquer domínio/Workers → Account ID (barra lateral direita), **ou** `npx wrangler whoami` com login local. | conta do Wrangler |
 

@@ -73,6 +73,8 @@ jobs:
   deploy-fly:
     needs: test
     runs-on: ubuntu-latest
+    # Secret lives under Environment "FLY_API_TOKEN" (not repo Actions secrets).
+    environment: FLY_API_TOKEN
     steps:
       - name: Checkout (sha256)
         env:
@@ -90,7 +92,7 @@ jobs:
         run: |
           if [ -z "${FLY_API_TOKEN:-}" ]; then
             echo "Missing FLY_API_TOKEN — create with: fly tokens create deploy -x 999999h"
-            echo "Then add it under repo Settings → Secrets and variables → Actions."
+            echo "Add as Repository secret, OR Environment secret named FLY_API_TOKEN under environment FLY_API_TOKEN."
             exit 1
           fi
           flyctl deploy --remote-only
