@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import urljoin
 
-from .pricing import parse_brl
+from app.core.pricing import parse_brl
 
 log = logging.getLogger(__name__)
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "

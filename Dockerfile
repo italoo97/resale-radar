@@ -11,5 +11,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
 COPY app ./app
 COPY portal ./portal
 COPY config ./config
+COPY alembic.ini ./
+COPY alembic ./alembic
 
 CMD ["python", "-m", "app.cli", "worker"]

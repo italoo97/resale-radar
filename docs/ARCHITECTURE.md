@@ -86,22 +86,23 @@ flowchart LR
 
 Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e para calibrar os parâmetros depois. No alvo híbrido, o runner faz upsert desses dados no Supabase após o ciclo.
 
-## Módulos (MVP Python)
+## Módulos (pacotes)
 
-| Arquivo | Responsabilidade | Rede? |
+| Pacote | Responsabilidade | Rede? |
 |---|---|---|
-| `app/config.py` | lê `.env` e variáveis de ambiente | não |
-| `app/pricing.py` | `parse_brl`, regra do Motor 1, cálculo de margem | não |
-| `app/matching.py` | casamento de produtos (GTIN → título fuzzy + blocklist + números) | não |
-| `app/scraper.py` | Playwright + parser de JSON-LD | sim |
-| `app/marketplaces/` | um arquivo por canal, todos com `enabled()` e `search()` | sim |
-| `app/engines.py` | orquestra Motor 1 → Motor 2 → alerta | via módulos |
-| `app/notifier.py` | Telegram | sim |
-| `app/db.py` + `app/models.py` | SQLAlchemy ORM + Alembic (`DATABASE_URL`) | não |
-| `app/api.py` | API somente leitura + portal | não |
-| `app/cli.py` | ponto de entrada (`worker`, `hunt-once`, `ml-auth`, testes manuais) | — |
+| `app/config/` | `.env` / settings | não |
+| `app/core/` | `pricing`, `matching` (regras puras) | não |
+| `app/database/` | SQLAlchemy models + session/helpers + Alembic | não |
+| `app/scraping/` | Playwright + engines (Motor 1/2) | sim |
+| `app/marketplaces/` | ML, Shopee (`enabled` / `search`) | sim |
+| `app/notifications/` | Telegram | sim |
+| `app/api/` | FastAPI read-only + portal | não |
+| `app/mcp/` | MCP stdio (registro de catálogo) | via DB |
+| `app/cli.py` | `worker`, `hunt-once`, `ml-auth`, testes manuais | — |
 
-As regras de negócio (`pricing`, `matching`) não acessam rede nem banco, por isso os testes cobrem elas sem mocks.
+Entrypoints: `python -m app.cli …`, `python -m app.mcp`, `uvicorn app.api:app`.
+
+As regras de negócio (`core`) não acessam rede nem banco, por isso os testes cobrem elas sem mocks.
 
 ## Modelo de dados
 

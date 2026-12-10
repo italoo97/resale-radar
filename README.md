@@ -10,18 +10,20 @@ Dois motores:
 
 ```
 app/
-  scraper.py        Playwright: modos jsonld e list
-  engines.py        Motor 1, Motor 2 e o ciclo completo
-  pricing.py        regras de preço, margem e "vale a pena"
-  matching.py       casamento de produtos entre lojas
-  marketplaces/     mercadolivre.py, shopee.py (TikTok: placeholder)
-  notifier.py       Telegram
-  api.py            API do portal (FastAPI)
-  cli.py            comandos
-portal/index.html   portal (serve pela API ou pelo Cloudflare Pages)
-config/sites.yaml   o que monitorar
-docs/               arquitetura e roadmap
-tests/              testes (sem rede)
+  cli.py              comandos (`python -m app.cli …`)
+  config/             settings (.env)
+  core/               pricing, matching (sem I/O)
+  database/           SQLAlchemy models + session/helpers
+  scraping/           scraper Playwright + engines (Motor 1/2)
+  marketplaces/       ML, Shopee (TikTok: placeholder)
+  notifications/      Telegram
+  api/                FastAPI portal (`uvicorn app.api:app`)
+  mcp/                MCP stdio catálogo (`python -m app.mcp`)
+portal/index.html     portal (API ou Cloudflare Pages)
+config/sites.yaml     lista legada de sites (catálogo via MCP)
+alembic/              migrations
+docs/                 arquitetura, roadmap, MCP
+tests/
 ```
 
 O `.env` é lido automaticamente, tanto local quanto no Docker.

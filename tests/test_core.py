@@ -2,18 +2,18 @@ import os
 import tempfile
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, select, text
 
 os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "t.db")
 os.environ.pop("DATABASE_URL", None)
 
-from app import config, db, engines  # noqa: E402
+from app import config, database as db  # noqa: E402
+from app.core.matching import same_product, score  # noqa: E402
+from app.core.pricing import evaluate_channel, is_below_normal, parse_brl, worth_it  # noqa: E402
+from app.database.models import Deal, Listing as ListingModel  # noqa: E402
 from app.marketplaces.base import Listing, Marketplace  # noqa: E402
-from app.matching import same_product, score  # noqa: E402
-from app.models import Deal, Listing as ListingModel  # noqa: E402
-from app.pricing import evaluate_channel, is_below_normal, parse_brl, worth_it  # noqa: E402
-from app.scraper import Scraped, parse_jsonld_blocks  # noqa: E402
-from sqlalchemy import select  # noqa: E402
+from app.scraping import engines  # noqa: E402
+from app.scraping.scraper import Scraped, parse_jsonld_blocks  # noqa: E402
 
 
 @pytest.mark.parametrize("raw,exp", [
@@ -129,7 +129,7 @@ class FakeMarket(Marketplace):
 
 def test_full_cycle(monkeypatch):
     sent = []
-    monkeypatch.setattr("app.notifier.send", lambda t: sent.append(t) or True)
+    monkeypatch.setattr("app.scraping.engines.notifier.send", lambda t: sent.append(t) or True)
     monkeypatch.setattr(engines, "all_marketplaces", lambda conn: [FakeMarket()])
     item = lambda p: Scraped("loja", "https://loja/x", "Fone Bluetooth X Pro Preto", p)  # noqa: E731
 
@@ -149,7 +149,7 @@ def test_full_cycle(monkeypatch):
 
 def test_drop_only_alert_is_deduped(monkeypatch):
     sent = []
-    monkeypatch.setattr("app.notifier.send", lambda t: sent.append(t) or True)
+    monkeypatch.setattr("app.scraping.engines.notifier.send", lambda t: sent.append(t) or True)
     monkeypatch.setattr(engines, "all_marketplaces", lambda conn: [])
     item = lambda p: Scraped("loja", "https://loja/y", "Air Fryer A&B <4L>", p, target_price=300)  # noqa: E731
     assert engines.run_cycle(items=[item(290)])["alerts"] == 1

@@ -1,6 +1,6 @@
 """MCP stdio — cadastro do catálogo (class → variation → listing).
 
-Rode:  python -m app.mcp_catalog
+Rode:  python -m app.mcp
 Tools: register_product_class, register_variation, register_listing, list_catalog
 """
 from __future__ import annotations
@@ -12,8 +12,8 @@ from sqlalchemy.orm import joinedload
 
 from mcp.server.mcpserver import MCPServer
 
-from . import db
-from .models import ProductClass, Variation
+from app import database as db
+from app.database.models import ProductClass, Variation
 
 mcp = MCPServer(
     name="ofertas-catalog",

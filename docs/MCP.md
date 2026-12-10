@@ -4,12 +4,14 @@ Servidor MCP **stdio** para Grok / Claude / Cursor cadastrarem o que monitorar:
 
 `product_class` → `variation` → `listing`
 
+Código: `app/mcp/catalog.py`
+
 ## Rodar
 
 Na raiz do repo (com o venv ativo):
 
 ```bash
-python -m app.mcp_catalog
+python -m app.mcp
 ```
 
 O cliente MCP sobe esse comando como subprocesso (não precisa ficar rodando à mão).
@@ -34,7 +36,7 @@ Em **Cursor Settings → MCP** (ou `~/.cursor/mcp.json` / config do projeto), al
   "mcpServers": {
     "ofertas-catalog": {
       "command": "/Users/italosantos/Desktop/Python/ofertas/.venv/bin/python",
-      "args": ["-m", "app.mcp_catalog"],
+      "args": ["-m", "app.mcp"],
       "cwd": "/Users/italosantos/Desktop/Python/ofertas",
       "env": {
         "DB_PATH": "/Users/italosantos/Desktop/Python/ofertas/data/ofertas.db"
@@ -49,7 +51,7 @@ Ajuste o caminho do Python/`cwd` se o clone estiver em outro lugar. Reinicie o M
 ## Grok / outros clientes MCP
 
 Qualquer cliente que fale MCP stdio: mesmo `command` + `args` + `cwd`.  
-No Grok (quando houver painel de MCP / tools locais), aponte para o mesmo entrypoint `python -m app.mcp_catalog`.
+No Grok (quando houver painel de MCP / tools locais), aponte para o mesmo entrypoint `python -m app.mcp`.
 
 Exemplo de fluxo para o agente:
 
@@ -62,7 +64,7 @@ Exemplo de fluxo para o agente:
 
 ```bash
 python -c "
-from app.mcp_catalog import register_product_class_impl, list_catalog_impl
+from app.mcp.catalog import register_product_class_impl, list_catalog_impl
 print(register_product_class_impl('Demo Class'))
 print(list_catalog_impl())
 "

@@ -9,13 +9,13 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
-from . import config, db
-from .models import Deal, Listing, PriceHistory, ProductClass, Variation
+from app import config, database as db
+from app.database.models import Deal, Listing, PriceHistory, ProductClass, Variation
 
 app = FastAPI(title="Portal de Ofertas")
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS,
                    allow_methods=["GET"], allow_headers=["*"])
-PORTAL = Path(__file__).resolve().parent.parent / "portal" / "index.html"
+PORTAL = Path(__file__).resolve().parents[2] / "portal" / "index.html"
 
 
 def auth(x_token: str | None = Header(default=None), token: str | None = Query(default=None)):

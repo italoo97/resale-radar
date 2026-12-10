@@ -1,11 +1,10 @@
 import asyncio
 import os
-import tempfile
 
 import pytest
 
-from app import config, db
-from app.mcp_catalog import (
+from app import config, database as db
+from app.mcp.catalog import (
     list_catalog_impl,
     mcp,
     register_listing_impl,

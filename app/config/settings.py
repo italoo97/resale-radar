@@ -11,7 +11,7 @@ def _i(name: str, default: int) -> int:
     return int(os.getenv(name, default))
 
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(__file__).resolve().parents[2]  # repo root
 
 # Carrega o .env quando roda fora do Docker (no compose o env_file já faz isso).
 # Variáveis já definidas no ambiente têm prioridade.

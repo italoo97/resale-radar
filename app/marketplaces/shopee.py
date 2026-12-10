@@ -10,7 +10,7 @@ import time
 
 import httpx
 
-from .. import config
+from app import config
 from .base import Listing, Marketplace
 
 log = logging.getLogger(__name__)

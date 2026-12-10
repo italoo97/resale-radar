@@ -9,8 +9,8 @@ from sqlalchemy import create_engine, event, func, inspect, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import config
-from .models import (
+from app import config
+from app.database.models import (
     Base,
     Deal,
     Kv,
@@ -88,7 +88,7 @@ def connect(path: str | None = None):
 def _alembic_cfg(url: str | None = None):
     from alembic.config import Config
 
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parents[2]
     cfg = Config(str(root / "alembic.ini"))
     cfg.set_main_option("script_location", str(root / "alembic"))
     cfg.set_main_option("sqlalchemy.url", url or database_url())

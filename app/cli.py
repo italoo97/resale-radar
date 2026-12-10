@@ -9,7 +9,8 @@
 import logging
 import sys
 
-from . import config, db, engines, notifier
+from app import config, database as db, notifications as notifier
+from app.scraping import engines
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -24,7 +25,7 @@ def worker() -> None:
 
 
 def ml_auth() -> None:
-    from .marketplaces import mercadolivre as ml
+    from app.marketplaces import mercadolivre as ml
     print("1) Abra no navegador e autorize:\n", ml.auth_url())
     code = input("2) Cole aqui o valor de ?code= da URL de retorno: ").strip()
     with db.connect() as conn:
@@ -34,7 +35,7 @@ def ml_auth() -> None:
 
 
 def test_market(query: str) -> None:
-    from .marketplaces import MercadoLivre, Shopee
+    from app.marketplaces import MercadoLivre, Shopee
     with db.connect() as conn:
         db.init(conn)
         for m in (MercadoLivre(conn), Shopee()):

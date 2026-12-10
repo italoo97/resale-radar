@@ -5,11 +5,11 @@ from dataclasses import asdict
 
 import yaml
 
-from . import config, db, notifier
-from .marketplaces import Marketplace, all_marketplaces
-from .matching import normalize, same_product
-from .pricing import ChannelResult, evaluate_channel, is_below_normal, worth_it
-from .scraper import Scraped, scrape_all
+from app import config, database as db, notifications as notifier
+from app.core.matching import normalize, same_product
+from app.core.pricing import ChannelResult, evaluate_channel, is_below_normal, worth_it
+from app.marketplaces import Marketplace, all_marketplaces
+from app.scraping.scraper import Scraped, scrape_all
 
 log = logging.getLogger(__name__)
 
