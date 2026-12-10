@@ -71,32 +71,85 @@ Mesmo bloco em `claude_desktop_config.json` (`mcpServers.ofertas`).
 
 ## HTTP — Grok (e clientes remotos)
 
-O MCP HTTP **não tem autenticação própria**. Só exponha atrás do **Cloudflare Access** (service token). Nunca use `--host 0.0.0.0` sem Access na frente.
+### Produção (recomendado): mesmo app Fly `ofertas-runner`
+
+O processo `uvicorn` monta o MCP **streamable-http** em **`/mcp`**, com auth pelo mesmo `PORTAL_TOKEN` do portal:
+
+| | |
+|---|---|
+| **URL pública** | `https://ofertas-runner.fly.dev/mcp` |
+| **Auth** | `Authorization: Bearer <PORTAL_TOKEN>` **ou** header `X-Token: <PORTAL_TOKEN>` |
+| **Toggle** | `MCP_HTTP=0` desliga o mount (default `1`) |
+
+Não imprima o token. No Fly ele já está em `fly secrets` (`PORTAL_TOKEN`).
+
+#### Grok Bot / connectors (UI)
+
+1. Abra [grok.com/connectors](https://grok.com/connectors) → **New Connector** → **Custom**.
+2. Transport: **Streamable HTTP**.
+3. Server URL: `https://ofertas-runner.fly.dev/mcp`
+4. Auth / headers (static bearer ou custom header):
+   - `Authorization: Bearer <PORTAL_TOKEN>`
+   - (alternativa) `X-Token: <PORTAL_TOKEN>`
+
+Grok Bot aceita static bearer e custom headers ([docs](https://docs.grok.com/grok-bot/mcp)).
+
+#### Grok CLI / config.toml
+
+```toml
+[mcp_servers.ofertas]
+url = "https://ofertas-runner.fly.dev/mcp"
+headers = { Authorization = "Bearer ${PORTAL_TOKEN}" }
+```
+
+Ou:
 
 ```bash
-# bind só em loopback; a borda pública fica no Access + tunnel
+grok mcp add --transport http ofertas https://ofertas-runner.fly.dev/mcp \
+  --header "Authorization: Bearer ${PORTAL_TOKEN}"
+```
+
+#### xAI API (`tools` remote MCP)
+
+```json
+{
+  "type": "mcp",
+  "server_url": "https://ofertas-runner.fly.dev/mcp",
+  "server_label": "ofertas",
+  "authorization": "<PORTAL_TOKEN>"
+}
+```
+
+(`authorization` vira `Authorization: Bearer …` no cliente xAI.)
+
+### Dev local (processo MCP separado)
+
+```bash
+# bind só em loopback; use tunnel/Access se for expor
 MCP_ALLOW_HUNT=0 python -m app.mcp --transport streamable-http --host 127.0.0.1 --port 8765 --path /mcp
 ```
 
-### Cloudflare Access (passo a passo curto)
+Endpoint local: `http://127.0.0.1:8765/mcp`.
 
-1. No Zero Trust: **Access → Applications → Add an application → Self-hosted**.
-2. Hostname público (ex.: `mcp.seudominio.com`) apontando via Tunnel para `http://127.0.0.1:8765`.
-3. Policy: Service Auth (service token) — crie o token e guarde Client ID / Client Secret.
-4. No cliente MCP (Grok), chame `https://mcp.seudominio.com/mcp` com os headers `CF-Access-Client-Id` e `CF-Access-Client-Secret`.
+### Cloudflare Access (opcional, camada extra)
 
-Endpoint local: `http://127.0.0.1:8765/mcp`. Remoto: só a URL atrás do Access.
+Se quiser Access **além** do `PORTAL_TOKEN`:
 
-No conector MCP do **Grok**, use a URL streamable-http (não stdio).  
-O Worker Cloudflare **não** embute o protocolo MCP completo nesta etapa — o bridge HTTP é o processo Python no runner. Ver [CLOUDFLARE.md](CLOUDFLARE.md).
+1. Zero Trust → **Access → Applications → Self-hosted** no hostname do runner (ou subdomínio).
+2. Policy Service Auth + service token.
+3. No Grok, some os headers `CF-Access-Client-Id` / `CF-Access-Client-Secret` **e** o Bearer/`X-Token`.
+
+O Worker Cloudflare **não** embute o protocolo MCP — o bridge HTTP é o Python no runner. Ver [CLOUDFLARE.md](CLOUDFLARE.md).
 
 Variáveis:
 
 | Env | Efeito |
 |---|---|
-| `MCP_TRANSPORT` | `stdio` / `streamable-http` / `sse` |
-| `MCP_HOST` / `MCP_PORT` / `MCP_PATH` | bind HTTP |
+| `MCP_HTTP` | `1` (default) monta `/mcp` no uvicorn; `0` desliga |
+| `MCP_TRANSPORT` | CLI: `stdio` / `streamable-http` / `sse` |
+| `MCP_HOST` / `MCP_PORT` / `MCP_PATH` | CLI bind HTTP |
 | `MCP_ALLOW_HUNT` | `1` para liberar `run_hunt_once` |
+| `PORTAL_TOKEN` | auth do portal **e** do MCP HTTP público |
 
 ## Teste sem cliente
 
