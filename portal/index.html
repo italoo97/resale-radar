@@ -48,6 +48,18 @@
 const $ = id => document.getElementById(id);
 const store = { get:k=>{try{return localStorage.getItem(k)||''}catch{return ''}}, set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}} };
 $('api').value = store.get('api'); $('tok').value = store.get('tok');
+// Legacy bookmarks used ?token= — migrate once into the field/localStorage; API only accepts X-Token header.
+(function migrateQueryToken() {
+  try {
+    const u = new URL(location.href);
+    const q = u.searchParams.get('token');
+    if (!q) return;
+    $('tok').value = q;
+    store.set('tok', q);
+    u.searchParams.delete('token');
+    history.replaceState({}, '', u.pathname + u.search + u.hash);
+  } catch {}
+})();
 let current = 'deals';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeHref = u => { const s = String(u ?? ''); return /^https?:\/\//i.test(s) ? esc(s) : '#'; };
@@ -55,12 +67,23 @@ const brl = v => v == null ? '—' : v.toLocaleString('pt-BR', {style:'currency'
 const when = s => s ? new Date(s).toLocaleString('pt-BR') : '—';
 
 async function get(path) {
-  const base = $('api').value.replace(/\/$/, '');
-  const r = await fetch(base + path, { headers: { 'X-Token': $('tok').value } });
-  if (!r.ok) throw new Error(r.status === 401 ? 'Token inválido' : 'Erro ' + r.status);
+  const token = $('tok').value.trim();
+  if (!token) throw new Error('Cole o PORTAL_TOKEN e clique em Salvar (vai no header X-Token, não na URL)');
+  const base = ($('api').value || '').trim().replace(/\/$/, '');
+  const r = await fetch(base + path, {
+    headers: { 'X-Token': token, 'Accept': 'application/json' },
+    cache: 'no-store',
+  });
+  if (!r.ok) {
+    throw new Error(
+      r.status === 401
+        ? 'Token inválido — confira o PORTAL_TOKEN (header X-Token; ?token= na URL não funciona)'
+        : 'Erro ' + r.status
+    );
+  }
   return r.json();
 }
-function save() { store.set('api', $('api').value); store.set('tok', $('tok').value); load(); }
+function save() { store.set('api', ($('api').value || '').trim()); store.set('tok', $('tok').value.trim()); load(); }
 function tab(t) { current = t; ['deals','all','prod'].forEach(x => $('t-'+x).classList.toggle('on', x===t)); load(); }
 
 function dealCard(d) {
