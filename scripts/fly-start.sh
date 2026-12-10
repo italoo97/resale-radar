@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fly: um machine — API (webhook hunt) + worker (backup periódico).
-# Roda como uid 1000 (USER app). Volume ofertas_data deve ser gravável por 1000.
+# Invocado via /fly-entrypoint.sh (root → chown /app/data → uid 1000).
 set -eu
 mkdir -p /app/data
 python -m app.cli worker &

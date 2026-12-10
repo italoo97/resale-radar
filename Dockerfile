@@ -52,9 +52,11 @@ COPY --chown=app:app config ./config
 COPY --chown=app:app alembic.ini ./
 COPY --chown=app:app alembic ./alembic
 COPY --chown=app:app scripts/fly-start.sh /fly-start.sh
-RUN chmod +x /fly-start.sh
+COPY scripts/fly-entrypoint.sh /fly-entrypoint.sh
+RUN chmod +x /fly-start.sh /fly-entrypoint.sh
 
-USER app
+# Start as root so entrypoint can chown the Fly volume, then drop to uid 1000.
+ENTRYPOINT ["/fly-entrypoint.sh"]
 
 EXPOSE 8000
 

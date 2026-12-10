@@ -59,7 +59,7 @@ fly apps open            # ou: curl -s https://ofertas-runner.fly.dev/health
 URL pública típica: **`https://ofertas-runner.fly.dev`**  
 Webhook do hunt: **`https://ofertas-runner.fly.dev/internal/run-cycle`**
 
-O process `app` roda `/fly-start.sh`: `uvicorn` (porta 8000) + `python -m app.cli worker` (backup) no **mesmo** machine, compartilhando o volume SQLite.
+O process `app` roda `/fly-entrypoint.sh` → `/fly-start.sh`: o entrypoint (root) faz `chown -R app:app /app/data` e cai para uid 1000; depois sobe `uvicorn` (porta 8000) + `python -m app.cli worker` (backup) no **mesmo** machine, compartilhando o volume SQLite. Sem isso, `ofertas.db` criado como root deixa a API com `attempt to write a readonly database`.
 
 ## Ligar o Cloudflare Cron → runner
 
