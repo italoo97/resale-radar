@@ -74,9 +74,11 @@ Mantenha o intervalo do Cron gentil (60 min ou mais) e respeite os termos de uso
    sudo usermod -aG docker $USER && newgrp docker
    git clone <seu-repo> ofertas && cd ofertas
    cp .env.example .env && nano .env
+   # O container roda como uid 1000 (`app`): o volume local precisa ser gravável por ele.
+   sudo chown -R 1000:1000 data
    docker compose up -d --build
    docker compose logs -f worker
-   docker compose run --rm worker python -m app.cli ml-auth   # 1ª vez
+   docker compose run --rm api python -m app.cli ml-auth   # 1ª vez
    ```
 3. A API só escuta em `127.0.0.1:8000`, então não precisa abrir porta no firewall da Oracle.
 
