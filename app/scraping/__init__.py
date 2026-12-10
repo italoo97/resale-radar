@@ -1,12 +1,13 @@
 """Coleta (Playwright) e orquestração Motor 1 / Motor 2."""
-from app.scraping.cycle import run_cycle
+from app.scraping.cycle import CycleBusy, run_cycle
 from app.scraping.legacy_sites import load_sites
-from app.scraping.listings import active_listing_dicts, as_site_jobs
+from app.scraping.listings import active_variation_dicts, as_site_jobs
 from app.scraping.scraper import Scraped, parse_jsonld_blocks, scrape_all
 
 __all__ = [
+    "CycleBusy",
     "Scraped",
-    "active_listing_dicts",
+    "active_variation_dicts",
     "as_site_jobs",
     "load_sites",
     "parse_jsonld_blocks",

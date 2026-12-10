@@ -1,7 +1,16 @@
 """Regras puras de preço (sem rede, fáceis de testar)."""
 import re
 from dataclasses import dataclass
-from statistics import mean, median
+from statistics import median
+
+
+def to_cents(value: float | None) -> int | None:
+    """Reais → centavos (arredonda meio para cima, sem erro de float)."""
+    return None if value is None else int(round(value * 100))
+
+
+def to_brl(cents: int | None) -> float | None:
+    return None if cents is None else round(cents / 100, 2)
 
 
 def parse_brl(text: str | float | int | None) -> float | None:
@@ -23,17 +32,49 @@ def parse_brl(text: str | float | int | None) -> float | None:
         return None
 
 
-def is_below_normal(price: float, history: list[float], drop_pct: float,
-                    min_points: int, target_price: float | None = None) -> tuple[bool, str]:
-    """Motor 1: decide se o preço atual está abaixo do normal."""
+@dataclass
+class PriceAssessment:
+    """Leitura do preço atual contra o histórico da variação e o mercado (outras lojas)."""
+    hit: bool
+    reason_code: str | None       # target_price | historic_low | below_normal | below_market
+    reason: str
+    normal_price: float | None    # mediana da janela: o preço "de sempre"
+    min_price: float | None       # menor preço da janela (antes de hoje)
+    market_price: float | None    # mediana do último preço em outras lojas
+    fake_promo: bool              # caiu forte vs o último preço, mas não está abaixo do normal
+
+
+def assess_price(price: float, history: list[float], *, drop_pct: float, min_points: int,
+                 target_price: float | None = None,
+                 market_prices: list[float] | tuple[float, ...] = ()) -> PriceAssessment:
+    """Motor 1: o preço está baixo de verdade ou é só "promoção"?
+
+    `history` = preços da janela (antigo → novo), sem a coleta atual.
+    Usa a **mediana** (não a média): um pico artificial antes da "promoção" não puxa a referência.
+    """
+    enough = len(history) >= min_points
+    normal = median(history) if enough else None
+    low = min(history) if enough else None
+    market = median(market_prices) if market_prices else None
+    last = history[-1] if history else None
+    fake = bool(normal and last and price <= last * (1 - drop_pct) and price > normal * (1 - drop_pct))
+
+    def out(code: str | None, reason: str) -> PriceAssessment:
+        return PriceAssessment(code is not None, code, reason, normal, low, market, fake)
+
     if target_price is not None and price <= target_price:
-        return True, f"abaixo do preço-alvo R$ {target_price:.2f}"
-    if len(history) < min_points:
-        return False, "histórico insuficiente"
-    ref = mean(history)
-    if price <= ref * (1 - drop_pct):
-        return True, f"{(1 - price / ref) * 100:.0f}% abaixo da média (R$ {ref:.2f})"
-    return False, "preço normal"
+        return out("target_price", f"abaixo do preço-alvo R$ {target_price:.2f}")
+    if normal and price <= normal * (1 - drop_pct):
+        pct = (1 - price / normal) * 100
+        if low is not None and price < low:
+            return out("historic_low", f"mínima histórica: {pct:.0f}% abaixo do normal (R$ {normal:.2f})")
+        return out("below_normal", f"{pct:.0f}% abaixo do normal (R$ {normal:.2f})")
+    if market and price <= market * (1 - drop_pct):
+        pct = (1 - price / market) * 100
+        return out("below_market", f"{pct:.0f}% abaixo do mercado (R$ {market:.2f} em outras lojas)")
+    if fake:
+        return out(None, f"promoção falsa: caiu vs último preço (R$ {last:.2f}), mas está no normal (R$ {normal:.2f})")
+    return out(None, "histórico insuficiente" if not enough else "preço normal")
 
 
 @dataclass

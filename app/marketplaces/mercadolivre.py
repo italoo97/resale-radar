@@ -47,8 +47,12 @@ def get_token(conn) -> str | None:
         "grant_type": "refresh_token", "client_id": config.ML_CLIENT_ID,
         "client_secret": config.ML_CLIENT_SECRET, "refresh_token": tok["refresh_token"]}, timeout=20)
     r.raise_for_status()
-    _save(conn, r.json())
-    return r.json()["access_token"]
+    data = r.json()
+    # O refresh token do ML é de uso único: persiste já, numa sessão própria,
+    # para não perder o token novo se o ciclo der rollback depois.
+    with db.connect() as own:
+        _save(own, data)
+    return data["access_token"]
 
 
 class MercadoLivre(Marketplace):

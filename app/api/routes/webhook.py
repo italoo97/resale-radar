@@ -2,26 +2,25 @@
 from __future__ import annotations
 
 import logging
-import threading
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app import config
-from app.scraping import run_cycle
+from app.scraping import CycleBusy, run_cycle
+from app.scraping.cycle import CYCLE_LOCK
 from app.security.hmac_webhook import verify
 
 log = logging.getLogger(__name__)
 router = APIRouter()
-_cycle_lock = threading.Lock()
 
 
-def _run_cycle_locked() -> None:
+def _run_cycle_background() -> None:
     try:
         log.info("webhook: ciclo em background")
         run_cycle()
-    finally:
-        _cycle_lock.release()
+    except CycleBusy:
+        log.info("webhook: ciclo já em andamento, disparo ignorado")
 
 
 @router.post("/internal/run-cycle")
@@ -39,11 +38,12 @@ async def run_cycle_webhook(
     if not verify(secret, x_ofertas_timestamp or "", body, x_ofertas_signature or ""):
         raise HTTPException(401, "assinatura inválida")
 
-    if not _cycle_lock.acquire(blocking=False):
+    # Checagem rápida para responder 409; o lock de verdade é pego dentro de run_cycle.
+    if CYCLE_LOCK.locked():
         return JSONResponse(
             {"ok": True, "skipped": True, "reason": "cycle_running"},
             status_code=409,
         )
 
-    background_tasks.add_task(_run_cycle_locked)
+    background_tasks.add_task(_run_cycle_background)
     return JSONResponse({"ok": True, "accepted": True}, status_code=202)

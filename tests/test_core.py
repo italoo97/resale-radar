@@ -16,8 +16,8 @@ os.environ.pop("DATABASE_URL", None)
 db.get_engine(reset=True)
 
 from app.core.matching import same_product, score  # noqa: E402
-from app.core.pricing import evaluate_channel, is_below_normal, parse_brl, worth_it  # noqa: E402
-from app.database.models import Deal, Listing as ListingModel  # noqa: E402
+from app.core.pricing import assess_price, evaluate_channel, parse_brl, worth_it  # noqa: E402
+from app.database.models import Deal, Variation  # noqa: E402
 from app.marketplaces.base import Listing, Marketplace  # noqa: E402
 from app.scraping import run_cycle  # noqa: E402
 from app.scraping.scraper import Scraped, parse_jsonld_blocks  # noqa: E402
@@ -45,11 +45,34 @@ def test_parse_brl(raw, exp):
     assert parse_brl(raw) == exp
 
 
-def test_below_normal():
-    assert is_below_normal(80, [100, 100, 100], 0.2, 3)[0]
-    assert not is_below_normal(85, [100, 100, 100], 0.2, 3)[0]
-    assert not is_below_normal(10, [100], 0.2, 3)[0]
-    assert is_below_normal(1400, [], 0.2, 3, target_price=1500)[0]
+def _assess(price, hist, **kw):
+    return assess_price(price, hist, drop_pct=0.2, min_points=3, **kw)
+
+
+def test_assess_below_normal_and_historic_low():
+    a = _assess(80, [100, 100, 90])
+    assert a.hit and a.reason_code == "historic_low" and a.normal_price == 100 and a.min_price == 90
+    a = _assess(80, [100, 70, 100])
+    assert a.hit and a.reason_code == "below_normal"
+    assert not _assess(85, [100, 100, 100]).hit
+    assert not _assess(10, [100]).hit  # histórico insuficiente
+    assert _assess(1400, [], target_price=1500).reason_code == "target_price"
+
+
+def test_assess_fake_promo_is_not_a_deal():
+    """Sobe de 100 para 150 e "baixa" para 105: caiu 30% vs o último, mas está no normal."""
+    a = _assess(105, [100, 100, 100, 100, 150])
+    assert not a.hit and a.fake_promo and "promoção falsa" in a.reason
+
+
+def test_assess_median_ignores_inflated_spike():
+    """A média seria puxada pelo pico; a mediana não."""
+    assert not _assess(110, [100, 100, 100, 400, 400]).hit
+
+
+def test_assess_below_market_from_other_stores():
+    a = _assess(70, [], market_prices=[100, 105, 95])
+    assert a.hit and a.reason_code == "below_market" and a.market_price == 100
 
 
 def test_channel_margin():
@@ -76,25 +99,29 @@ def test_jsonld():
 
 
 def test_catalog_schema_hierarchy():
+    """Produto → variações (cada uma com loja + link) → histórico; nome e URL não duplicam."""
     with db.connect() as session:
         db.init(session)
-        cid = db.create_product_class(session, "PlayStation 5")
-        v1 = db.create_variation(session, cid, "800GB", gtin="7891")
-        v2 = db.create_variation(session, cid, "1TB")
-        l1 = db.create_listing(session, v1, "amazon", "https://amazon/ps5-800", "PS5 800GB Amazon",
-                               target_price=3500)
-        l2 = db.create_listing(session, v1, "extra", "https://extra/ps5-800", "PS5 800GB Extra")
-        db.create_listing(session, v2, "ml", "https://ml/ps5-1tb", "PS5 1TB ML")
-        db.add_price(session, l1, 3600)
-        db.add_price(session, l1, 3400)
-        assert db.history_prices(session, l1, 30) == [3600, 3400]
-        assert db.history_prices(session, l2, 30) == []
-        ctx = db.listing_context(session, l1)
-        assert ctx["class_name"] == "PlayStation 5"
-        assert ctx["variation_name"] == "800GB"
-        assert ctx["gtin"] == "7891"
-        assert len(session.scalars(select(ListingModel).where(ListingModel.variation_id == v1)).all()) == 2
-
+        p, created = db.get_or_create_product(session, "PlayStation 5")
+        assert created
+        same, created = db.get_or_create_product(session, "  playstation   5 ")
+        assert same.id == p.id and not created
+        v1, _ = db.upsert_variation(session, p.id, name="800GB", url="https://www.amazon.com.br/ps5",
+                                    title="PS5 800GB", gtin="7891000100103", target_price=3500)
+        again, created = db.upsert_variation(session, p.id, name="800GB",
+                                             url="https://www.amazon.com.br/ps5", title="x")
+        assert again.id == v1.id and not created
+        v2, _ = db.upsert_variation(session, p.id, name="800GB", url="https://extra.com.br/ps5",
+                                    title="PS5 800GB", gtin="123")  # GTIN inválido é descartado
+        assert v1.store == "amazon.com.br" and v1.target_price_cents == 350000
+        assert v2.gtin is None
+        db.add_price(session, v1.id, 3600)
+        db.add_price(session, v1.id, 3400)
+        assert db.history_prices(session, v1.id, 30) == [3600, 3400]
+        assert db.history_prices(session, v2.id, 30) == []
+        ctx = db.variation_context(session, v1.id)
+        assert ctx["product_name"] == "PlayStation 5" and ctx["name"] == "800GB"
+        assert ctx["gtin"] == "7891000100103" and ctx["target_price"] == 3500
 
 
 class FakeMarket(Marketplace):
@@ -129,9 +156,9 @@ def test_full_cycle(monkeypatch):
     assert run_cycle(items=[item(140)])["alerts"] == 1
 
     with db.connect() as session:
-        d = session.scalars(select(Deal).where(Deal.alerted == 1).order_by(Deal.id)).first()
-        assert d.best_channel == "FakeML" and d.market_price == 300
-        assert d.listing_id is not None
+        d = session.scalars(select(Deal).where(Deal.alert_status == "sent").order_by(Deal.id)).first()
+        assert d.quotes[0].channel == "FakeML" and d.quotes[0].median_price_cents == 30000
+        assert d.reason_code == "historic_low" and d.normal_price_cents == 25000
 
 
 def test_drop_only_alert_is_deduped(monkeypatch):
@@ -162,8 +189,14 @@ def _with_fresh_db(fn):
         db.get_engine(db.database_url(), reset=True)
 
 
-def test_cycle_uses_active_listings_not_yaml(monkeypatch):
-    """run_cycle() sem items lê listings enabled do DB e monta jobs jsonld."""
+def _catalog(session, product: str, variation: str, url: str, **kw):
+    p, _ = db.get_or_create_product(session, product)
+    v, _ = db.upsert_variation(session, p.id, name=variation, url=url, title=f"{product} {variation}", **kw)
+    return v
+
+
+def test_cycle_uses_active_variations_not_yaml(monkeypatch):
+    """run_cycle() sem items lê as variações ativas do DB e monta jobs jsonld."""
     captured = {}
 
     def fake_scrape(sites):
@@ -176,48 +209,31 @@ def test_cycle_uses_active_listings_not_yaml(monkeypatch):
     def body():
         with db.connect() as session:
             db.init(session)
-            cid = db.create_product_class(session, "Headset")
-            vid = db.create_variation(session, cid, "default")
-            lid = db.create_listing(
-                session, vid, "amazon", "https://amazon/hs-1", "Headset Pro", target_price=200,
-            )
-            db.create_listing(
-                session, vid, "extra", "https://extra/hs-off", "Off", enabled=False,
-            )
-            session.commit()
+            v = _catalog(session, "Headset", "Pro", "https://amazon.com.br/hs-1", target_price=200)
+            _catalog(session, "Headset", "Off", "https://extra.com.br/hs-off", enabled=False)
+            vid = v.id
 
         summary = run_cycle()
         assert summary["scraped"] == 0 and summary["candidates"] == 0
         assert len(captured["sites"]) == 1
         job = captured["sites"][0]
-        assert job["name"] == "amazon" and job["mode"] == "jsonld"
-        assert job["urls"] == [{
-            "url": "https://amazon/hs-1",
-            "target_price": 200,
-            "listing_id": lid,
-            "variation_id": vid,
-        }]
+        assert job["name"] == "amazon.com.br" and job["mode"] == "jsonld"
+        assert job["urls"] == [{"url": "https://amazon.com.br/hs-1", "target_price": 200, "variation_id": vid}]
 
     _with_fresh_db(body)
 
 
-def test_hunt_updates_price_history_for_registered_listing(monkeypatch):
+def test_hunt_updates_price_history_for_registered_variation(monkeypatch):
     monkeypatch.setattr("app.scraping.compare.notifier.send", lambda t, **kwargs: True)
     monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
 
     def body():
         with db.connect() as session:
             db.init(session)
-            cid = db.create_product_class(session, "Console")
-            vid = db.create_variation(session, cid, "1TB")
-            lid = db.create_listing(
-                session, vid, "loja", "https://loja/console-1tb", "Console 1TB", target_price=3500,
-            )
-            session.commit()
+            vid = _catalog(session, "Console", "1TB", "https://loja.com/console-1tb", target_price=3500).id
 
         item = lambda p: Scraped(  # noqa: E731
-            "loja", "https://loja/console-1tb", "Console 1TB", p,
-            listing_id=lid, variation_id=vid, target_price=3500,
+            "loja.com", "https://loja.com/console-1tb", "Console 1TB", p, variation_id=vid,
         )
         for price in (4000, 3900, 3800):
             assert run_cycle(items=[item(price)])["candidates"] == 0
@@ -225,12 +241,49 @@ def test_hunt_updates_price_history_for_registered_listing(monkeypatch):
         assert drop["candidates"] == 1 and drop["alerts"] == 1
 
         with db.connect() as session:
-            listing = session.get(ListingModel, lid)
-            assert listing is not None and listing.last_price == 3000
-            assert db.history_prices(session, lid, 30) == [4000, 3900, 3800, 3000]
-            assert len(session.scalars(select(ListingModel)).all()) == 1
-            deal = session.scalars(select(Deal).where(Deal.listing_id == lid)).first()
-            assert deal is not None and deal.variation_id == vid
+            v = session.get(Variation, vid)
+            assert v.last_price_cents == 300000 and v.last_status == "ok"
+            assert db.history_prices(session, vid, 30) == [4000, 3900, 3800, 3000]
+            deal = session.scalars(select(Deal).where(Deal.variation_id == vid)).first()
+            assert deal is not None and deal.reason_code == "target_price"
+
+    _with_fresh_db(body)
+
+
+def test_failures_disable_variation_after_limit(monkeypatch):
+    monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
+    monkeypatch.setattr(config, "MAX_FAILURES", 2)
+
+    def body():
+        with db.connect() as session:
+            db.init(session)
+            vid = _catalog(session, "Mouse", "default", "https://loja.com/mouse").id
+        broken = Scraped("loja.com", "https://loja.com/mouse", "", None, variation_id=vid, status="error")
+        run_cycle(items=[broken])
+        run_cycle(items=[broken])
+        with db.connect() as session:
+            v = session.get(Variation, vid)
+            assert v.consecutive_failures == 2 and v.last_status == "error" and v.enabled is False
+
+    _with_fresh_db(body)
+
+
+def test_market_value_from_same_variation_in_other_stores(monkeypatch):
+    """Mesmo GTIN em outra loja vira o valor de mercado da variação."""
+    monkeypatch.setattr("app.scraping.compare.notifier.send", lambda t, **kwargs: True)
+    monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
+
+    def body():
+        with db.connect() as session:
+            db.init(session)
+            a = _catalog(session, "TV", "50pol", "https://a.com/tv", gtin="7891000100103").id
+            b = _catalog(session, "TV", "50pol", "https://b.com/tv", gtin="7891000100103").id
+        run_cycle(items=[Scraped("b.com", "https://b.com/tv", "TV", 2000, variation_id=b)])
+        s = run_cycle(items=[Scraped("a.com", "https://a.com/tv", "TV", 1500, variation_id=a)])
+        assert s["candidates"] == 1
+        with db.connect() as session:
+            d = session.scalars(select(Deal).where(Deal.variation_id == a)).one()
+            assert d.reason_code == "below_market" and d.market_price_cents == 200000
 
     _with_fresh_db(body)
 
@@ -244,5 +297,31 @@ def test_api():
     r = c.get("/api/deals", headers={"X-Token": "s3"})
     assert r.status_code == 200 and isinstance(r.json(), list)
     stats = c.get("/api/stats", headers={"X-Token": "s3"}).json()
-    assert "classes" in stats and "variations" in stats
+    assert "products" in stats and "variations" in stats and "variations_failing" in stats
     assert c.get("/").status_code == 200
+
+
+def test_failed_send_keeps_deal_unalerted_and_retries(monkeypatch):
+    """I4: se o Telegram falhar, o deal não fica alertado e o próximo ciclo tenta de novo."""
+    outcomes = [False, True]
+    monkeypatch.setattr(
+        "app.scraping.compare.notifier.send", lambda t, **kw: outcomes.pop(0),
+    )
+    monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
+    item = lambda p: Scraped("loja", "https://loja/z", "Liquidificador Z", p, target_price=100)  # noqa: E731
+    assert run_cycle(items=[item(90)])["alerts"] == 0
+    assert run_cycle(items=[item(90)])["alerts"] == 1
+    with db.connect() as session:
+        flags = [d.alert_status for d in session.scalars(select(Deal).order_by(Deal.id))]
+    assert flags == ["failed", "sent"]
+
+
+def test_one_bad_item_does_not_drop_the_others(monkeypatch):
+    """I3: savepoint por item."""
+    monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
+    ok = Scraped("loja", "https://loja/ok", "Produto OK", 50)
+    bad = Scraped("loja", "https://loja/bad", "Produto Bad", 50, variation_id=999999)
+    s = run_cycle(items=[bad, ok])
+    assert s["scraped"] == 2
+    with db.connect() as session:
+        assert db.get_variation_by_url(session, "https://loja/ok") is not None

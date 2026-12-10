@@ -3,12 +3,12 @@ import { json } from "../http";
 import { supabaseGet } from "../supabase/client";
 
 export async function handleStats(env: Env): Promise<Response> {
-  const [listings, classes, variations, prices, deals, last] = await Promise.all([
-    countExact(env, "listings"),
-    countExact(env, "product_classes"),
-    countExact(env, "variations"),
-    countExact(env, "price_history"),
-    countExact(env, "deals", { alerted: "eq.1" }),
+  const [products, variations, failing, prices, deals, last] = await Promise.all([
+    countExact(env, "products", { archived_at: "is.null" }),
+    countExact(env, "variations", { archived_at: "is.null" }),
+    countExact(env, "variations", { last_status: "eq.error" }),
+    countExact(env, "price_history", {}, "planned"), // tabela grande: estimativa do planner basta
+    countExact(env, "deals", { alert_status: "eq.sent" }),
     supabaseGet<{ seen_at: string }[]>(env, "price_history", {
       select: "seen_at",
       order: "seen_at.desc",
@@ -16,9 +16,9 @@ export async function handleStats(env: Env): Promise<Response> {
     }),
   ]);
   return json({
-    products: listings,
-    classes,
+    products,
     variations,
+    variations_failing: failing,
     prices,
     deals,
     last_seen: last[0]?.seen_at ?? null,
@@ -29,6 +29,7 @@ async function countExact(
   env: Env,
   table: string,
   extra: Record<string, string> = {},
+  mode: "exact" | "planned" = "exact",
 ): Promise<number> {
   const base = (env.SUPABASE_URL || "").replace(/\/+$/, "");
   const key = env.SUPABASE_SERVICE_ROLE_KEY || "";
@@ -41,7 +42,7 @@ async function countExact(
     headers: {
       apikey: key,
       Authorization: `Bearer ${key}`,
-      Prefer: "count=exact",
+      Prefer: `count=${mode}`,
       Range: "0-0",
     },
   });

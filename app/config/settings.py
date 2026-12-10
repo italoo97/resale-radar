@@ -31,8 +31,10 @@ SITES_FILE = os.getenv("SITES_FILE", str(BASE_DIR / "config" / "sites.yaml"))
 HUNT_INTERVAL_MIN = _i("HUNT_INTERVAL_MIN", 60)
 
 # Motor 1 — quando um preço é considerado "abaixo do normal"
-DROP_PCT = _f("DROP_PCT", 0.20)            # 20% abaixo da média histórica
-HISTORY_DAYS = _i("HISTORY_DAYS", 30)
+DROP_PCT = _f("DROP_PCT", 0.20)            # 20% abaixo da mediana histórica (ou do mercado)
+HISTORY_DAYS = _i("HISTORY_DAYS", 90)       # janela longa: pega a "promoção" que só desfaz um aumento
+MARKET_FRESH_DAYS = _i("MARKET_FRESH_DAYS", 7)  # preço de outra loja vale como mercado por N dias
+MAX_FAILURES = _i("MAX_FAILURES", 5)        # falhas seguidas antes de desativar a variação
 MIN_HISTORY_POINTS = _i("MIN_HISTORY_POINTS", 3)
 
 # Motor 2 — custos de revenda (ajuste conforme sua categoria/plano)

@@ -16,10 +16,13 @@ def create_server() -> MCPServer:
     server = MCPServer(
         name="ofertas",
         instructions=(
-            "Portal de Ofertas MCP para Grok e Claude/Cursor. "
-            "Catálogo: register_product_class → register_variation → register_listing; "
-            "list_catalog / list_deals / get_listing_history para leitura; "
-            "run_hunt_once (guarded) e test_telegram para ops."
+            "Monitor de preços. Modelo: produto → variação (uma loja + link + último preço) → "
+            "histórico. Cadastro: register_product → register_variation (idempotentes). "
+            "Leitura: search_catalog, list_catalog, list_deals e get_price_history (diz se o preço "
+            "atual é baixo de verdade, mínima histórica, abaixo do mercado ou promoção falsa). "
+            "Alteração: update_variation (alvo, ligar/desligar, arquivar). "
+            "Dinheiro em reais; datas ISO-8601 UTC; listas paginadas por next_cursor. "
+            "Erros vêm como JSON {code, message, hint}: leia o hint e corrija a chamada."
         ),
     )
     register_all(server)

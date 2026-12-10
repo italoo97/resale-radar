@@ -37,7 +37,7 @@ def test_rls_migration_is_noop_on_sqlite(tmp_path):
     eng = create_engine(f"sqlite:///{path}", future=True)
     with eng.connect() as conn:
         ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert ver == "20261210_0002"
+    assert ver == "20261211_0003"
     eng.dispose()
 
 

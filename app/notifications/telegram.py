@@ -39,15 +39,38 @@ def _send_direct(text: str) -> bool:
         return False
 
 
-def format_drop(product, buy_price: float, reason: str) -> str:
-    return (f"📉 <b>{escape(product['title'][:120])}</b>\n"
-            f"R$ {buy_price:.2f} em {escape(product['site'])} ({escape(reason)})\n{escape(product['url'])}")
+def _context_lines(a) -> list[str]:
+    """Contexto que diz se o preço é baixo de verdade: normal, mínima e mercado."""
+    parts = []
+    if a.normal_price is not None:
+        parts.append(f"normal R$ {a.normal_price:.2f}")
+    if a.min_price is not None:
+        parts.append(f"mínima R$ {a.min_price:.2f}")
+    if a.market_price is not None:
+        parts.append(f"outras lojas R$ {a.market_price:.2f}")
+    return [f"📊 {' · '.join(parts)}"] if parts else []
 
 
-def format_deal(product, buy_price: float, reason: str, best, others: list) -> str:
-    lines = [
-        f"🔥 <b>{escape(product['title'][:120])}</b>",
-        f"Compra: <b>R$ {buy_price:.2f}</b> em {escape(product['site'])} ({escape(reason)})",
+def _headline(product, buy_price: float, a) -> list[str]:
+    name = f"{product['product_name']} — {product['name']}" if product["name"] != "default" else product["title"]
+    return [
+        f"<b>{escape(name[:120])}</b>",
+        f"R$ <b>{buy_price:.2f}</b> em {escape(product['store'])} ({escape(a.reason)})",
+        *_context_lines(a),
+    ]
+
+
+def format_drop(product, buy_price: float, a) -> str:
+    lines = _headline(product, buy_price, a)
+    lines[0] = "📉 " + lines[0]
+    lines.append(escape(product["url"]))
+    return "\n".join(lines)
+
+
+def format_deal(product, buy_price: float, a, best, others: list) -> str:
+    lines = _headline(product, buy_price, a)
+    lines[0] = "🔥 " + lines[0]
+    lines += [
         f"Melhor revenda: <b>{escape(best.channel)}</b> ~R$ {best.market_price:.2f} "
         f"→ líquido R$ {best.net:.2f}",
         f"Lucro estimado: <b>R$ {best.profit:.2f}</b> ({best.margin * 100:.0f}%)",

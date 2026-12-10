@@ -1,35 +1,31 @@
-"""Alvos de coleta a partir do catálogo (listings enabled no DB)."""
+"""Alvos de coleta a partir do catálogo (variações ativas no DB)."""
 from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.database.repository import list_active_listings
+from app.core.pricing import to_brl
+from app.database.repository import list_active_variations
 
 DEFAULT_DELAY = [3, 8]
 DEFAULT_MODE = "jsonld"
 
 
-def active_listing_dicts(session: Session) -> list[dict]:
-    """Serializa listings ativos para o scraper / hunt."""
-    out: list[dict] = []
-    for row in list_active_listings(session):
-        out.append({
-            "listing_id": row.id,
-            "variation_id": row.variation_id,
-            "site": row.site,
-            "url": row.url,
-            "title": row.title,
-            "target_price": row.target_price,
-            "image": row.image,
-        })
-    return out
+def active_variation_dicts(session: Session) -> list[dict]:
+    """Variações ativas como alvos do scraper."""
+    return [{
+        "variation_id": v.id,
+        "site": v.store,
+        "url": v.url,
+        "title": v.title,
+        "target_price": to_brl(v.target_price_cents),
+    } for v in list_active_variations(session)]
 
 
-def as_site_jobs(listings: list[dict]) -> list[dict]:
-    """Agrupa listings por `site` no formato consumido por `scrape_all` (jsonld)."""
+def as_site_jobs(targets: list[dict]) -> list[dict]:
+    """Agrupa alvos por loja no formato consumido por `scrape_all` (jsonld)."""
     by_site: dict[str, list[dict]] = {}
     order: list[str] = []
-    for item in listings:
+    for item in targets:
         name = item["site"]
         if name not in by_site:
             by_site[name] = []
@@ -37,7 +33,6 @@ def as_site_jobs(listings: list[dict]) -> list[dict]:
         by_site[name].append({
             "url": item["url"],
             "target_price": item.get("target_price"),
-            "listing_id": item["listing_id"],
             "variation_id": item["variation_id"],
         })
     return [

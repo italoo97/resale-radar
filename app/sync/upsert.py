@@ -4,16 +4,16 @@ from __future__ import annotations
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.database.models import Deal, Listing, PriceHistory, ProductClass, Variation
+from app.database.models import Deal, MarketQuote, PriceHistory, Product, Variation
 
 BATCH_SIZE = 500
 
 _TABLES = (
-    ("product_classes", ProductClass, ("id",)),
+    ("products", Product, ("id",)),
     ("variations", Variation, ("id",)),
-    ("listings", Listing, ("id",)),
     ("price_history", PriceHistory, ("id",)),
     ("deals", Deal, ("id",)),
+    ("market_quotes", MarketQuote, ("id",)),
 )
 
 

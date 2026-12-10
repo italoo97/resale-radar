@@ -1,14 +1,17 @@
 """In-process MCP OAuth 2.1 AS (authorization code + PKCE) for Grok connectors.
 
-Login proves possession of MCP_OAUTH_PASSWORD (or PORTAL_TOKEN fallback) in the
-browser during the Grok redirect — never paste secrets into chat.
+Login proves possession of MCP_OAUTH_PASSWORD in the browser during the Grok
+redirect — never paste secrets into chat. Each secret is dedicated: no fallback
+to PORTAL_TOKEN (an XSS or leak of one must not unlock the others).
 """
 from __future__ import annotations
 
+import html
 import logging
 import os
 import secrets
 import time
+from collections import deque
 from typing import Any
 
 from pydantic import AnyHttpUrl, AnyUrl
@@ -26,13 +29,25 @@ from mcp.server.auth.provider import (
 )
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
-from app import config
-
 log = logging.getLogger(__name__)
 
 MCP_SCOPE = "mcp"
 GROK_REDIRECT_URI = "https://grok.com/connectors-oauth-exchange-code/"
 DEFAULT_GROK_CLIENT_ID = "ofertas-grok"
+
+STATE_TTL_S = 600          # state/login pendente expira em 10 min
+MAX_PENDING_STATES = 1000  # teto anti-DoS do /authorize anônimo
+MAX_CLIENTS = int(os.getenv("MCP_MAX_CLIENTS", "20"))  # teto do DCR aberto
+LOGIN_MAX_ATTEMPTS = 5     # por IP
+LOGIN_WINDOW_S = 900       # 15 min
+
+# Página de login sem script nenhum: CSP fecha qualquer XSS residual.
+LOGIN_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
 
 
 def public_base_url() -> str:
@@ -50,19 +65,13 @@ def oauth_client_id() -> str:
 
 
 def oauth_login_secret() -> str:
-    """Secret typed once in the browser login form (not for chat / URL)."""
-    dedicated = (os.getenv("MCP_OAUTH_PASSWORD") or "").strip()
-    if dedicated:
-        return dedicated
-    return (config.PORTAL_TOKEN or "").strip()
+    """Senha do formulário /login (MCP_OAUTH_PASSWORD). Vazio = login desativado (503)."""
+    return (os.getenv("MCP_OAUTH_PASSWORD") or "").strip()
 
 
 def mcp_client_secret() -> str:
-    """Optional static Bearer for CLI / xAI API (Grok.com Custom Connector cannot store this)."""
-    dedicated = (os.getenv("MCP_CLIENT_SECRET") or "").strip()
-    if dedicated:
-        return dedicated
-    return (config.PORTAL_TOKEN or "").strip()
+    """Bearer estático para CLI / xAI API (MCP_CLIENT_SECRET). Vazio = desativado."""
+    return (os.getenv("MCP_CLIENT_SECRET") or "").strip()
 
 
 class OfertasOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, RefreshToken, AccessToken]):
@@ -76,7 +85,27 @@ class OfertasOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, R
         self.tokens: dict[str, AccessToken] = {}
         self.refresh_tokens: dict[str, RefreshToken] = {}
         self.state_mapping: dict[str, dict[str, str | None]] = {}
+        self._state_created: dict[str, float] = {}
+        # ponytail: estado e rate limit em memória — vale para uma máquina Fly só.
+        self._login_failures: dict[str, deque[float]] = {}
         self._register_grok_client()
+
+    def _prune_states(self) -> None:
+        cutoff = time.time() - STATE_TTL_S
+        for st in [k for k, t in self._state_created.items() if t < cutoff]:
+            self._state_created.pop(st, None)
+            self.state_mapping.pop(st, None)
+
+    def _check_rate_limit(self, ip: str) -> None:
+        now = time.time()
+        q = self._login_failures.setdefault(ip, deque())
+        while q and q[0] < now - LOGIN_WINDOW_S:
+            q.popleft()
+        if len(q) >= LOGIN_MAX_ATTEMPTS:
+            raise HTTPException(429, "Muitas tentativas. Tente de novo em 15 minutos.")
+
+    def _record_failure(self, ip: str) -> None:
+        self._login_failures.setdefault(ip, deque()).append(time.time())
 
     def _register_grok_client(self) -> None:
         client_id = oauth_client_id()
@@ -99,10 +128,16 @@ class OfertasOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, R
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         if not client_info.client_id:
             raise ValueError("No client_id provided")
+        if client_info.client_id not in self.clients and len(self.clients) >= MAX_CLIENTS:
+            raise ValueError("client registration limit reached")
         self.clients[client_info.client_id] = client_info
 
     async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
+        self._prune_states()
+        if len(self.state_mapping) >= MAX_PENDING_STATES:
+            raise ValueError("too many pending authorizations")
         state = params.state or secrets.token_hex(16)
+        self._state_created[state] = time.time()
         self.state_mapping[state] = {
             "redirect_uri": str(params.redirect_uri),
             "code_challenge": params.code_challenge,
@@ -113,9 +148,11 @@ class OfertasOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, R
         return f"{self.auth_callback_url}?state={state}"
 
     async def get_login_page(self, state: str) -> HTMLResponse:
-        if not state:
-            raise HTTPException(400, "Missing state parameter")
-        html = f"""<!DOCTYPE html>
+        self._prune_states()
+        if not state or state not in self.state_mapping:
+            raise HTTPException(400, "Invalid or expired state")
+        safe_state = html.escape(state, quote=True)
+        page = f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"/>
@@ -133,17 +170,17 @@ class OfertasOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, R
 </head>
 <body>
   <h1>Autorizar Grok → Ofertas MCP</h1>
-  <p>Digite a senha do runner (<code>MCP_OAUTH_PASSWORD</code> ou o mesmo valor do portal).
+  <p>Digite a senha do runner (<code>MCP_OAUTH_PASSWORD</code>).
      Não cole tokens no chat do Cursor/Grok — só neste formulário do browser.</p>
   <form method="post" action="/login">
-    <input type="hidden" name="state" value="{state}"/>
+    <input type="hidden" name="state" value="{safe_state}"/>
     <label for="password">Senha do runner</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required autofocus/>
     <button type="submit">Autorizar</button>
   </form>
 </body>
 </html>"""
-        return HTMLResponse(content=html)
+        return HTMLResponse(content=page, headers=LOGIN_HEADERS)
 
     async def handle_login_callback(self, request: Request) -> Response:
         form = await request.form()
@@ -153,20 +190,22 @@ class OfertasOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, R
             raise HTTPException(400, "Missing password or state")
         if not isinstance(password, str) or not isinstance(state, str):
             raise HTTPException(400, "Invalid parameter types")
-        redirect_uri = await self._complete_login(password, state)
+        ip = request.client.host if request.client else "unknown"
+        redirect_uri = await self._complete_login(password, state, ip=ip)
         return RedirectResponse(url=redirect_uri, status_code=302)
 
-    async def _complete_login(self, password: str, state: str) -> str:
+    async def _complete_login(self, password: str, state: str, *, ip: str = "unknown") -> str:
+        self._check_rate_limit(ip)
+        self._prune_states()
         state_data = self.state_mapping.get(state)
         if not state_data:
-            raise HTTPException(400, "Invalid state parameter")
+            raise HTTPException(400, "Invalid or expired state")
 
         expected = oauth_login_secret()
         if not expected:
-            raise HTTPException(503, "MCP OAuth password not configured")
-        if len(password) != len(expected) or not secrets.compare_digest(
-            password.encode(), expected.encode()
-        ):
+            raise HTTPException(503, "MCP_OAUTH_PASSWORD não configurado")
+        if not secrets.compare_digest(password.encode(), expected.encode()):
+            self._record_failure(ip)
             raise HTTPException(401, "Invalid credentials")
 
         redirect_uri = state_data["redirect_uri"]
@@ -191,6 +230,8 @@ class OfertasOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, R
             subject="owner",
         )
         del self.state_mapping[state]
+        self._state_created.pop(state, None)
+        self._login_failures.pop(ip, None)
         return construct_redirect_uri(redirect_uri, code=new_code, state=state)
 
     async def load_authorization_code(

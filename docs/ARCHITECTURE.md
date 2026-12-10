@@ -58,20 +58,23 @@ flowchart LR
         M1 & M2 --> DB[(SQLite)]
         API0["api FastAPI"] --> DB
     end
-    CAT0["listings enabled<br/>no SQLite"] -->|Playwright| M1
+    CAT0["variações ativas<br/>no SQLite"] -->|Playwright| M1
     M2 --> TG0["Telegram"]
     CF0["Tunnel / Pages"] --> API0
 ```
 
 ## O ciclo (`run_cycle`)
 
-1. **Coleta** (`scraping/listings.py` + `scraper.py`): lê **listings `enabled`** do catálogo (SQLite) e abre cada URL num Chromium headless (modo `jsonld` por padrão). `config/sites.yaml` é legado/fixture (`legacy_sites.load_sites`), não a fonte de produto.
+1. **Coleta** (`scraping/listings.py` + `scraper.py`): lê as **variações ativas** do catálogo (SQLite) e abre cada URL num Chromium headless (modo `jsonld` por padrão). `config/sites.yaml` é legado/fixture (`legacy_sites.load_sites`), não a fonte de produto.
    - `jsonld`: lê o `schema.org/Product` da página. Não precisa de seletor.
    - `list`: extrai cards de uma página de listagem via seletores CSS (legado YAML).
    - **Alvo:** se a loja entregar JSON-LD em HTML estático, a coleta pode ir no Worker via `fetch`; caso contrário permanece no Playwright.
-2. **Motor 1** (`scraping.hunt` + `pricing.is_below_normal`): atualiza o listing (e `price_history` por listing) e marca como candidato se:
-   - preço ≤ `target_price` do item, ou
-   - preço ≤ média dos últimos `HISTORY_DAYS` × (1 − `DROP_PCT`), com pelo menos `MIN_HISTORY_POINTS` coletas.
+2. **Motor 1** (`scraping.hunt` + `pricing.assess_price`): grava o preço em `price_history`, atualiza o último preço da variação e decide se o preço é **baixo de verdade**:
+   - `target_price`: preço ≤ preço-alvo da variação;
+   - `historic_low` / `below_normal`: preço ≤ **mediana** dos últimos `HISTORY_DAYS` (90) × (1 − `DROP_PCT`), com pelo menos `MIN_HISTORY_POINTS` coletas. A mediana não é puxada por um aumento artificial antes da "promoção";
+   - `below_market`: preço ≤ mediana do último preço da **mesma variação em outras lojas** (mesmo GTIN, ou mesmo nome de variação no produto) × (1 − `DROP_PCT`);
+   - **promoção falsa** (caiu forte vs o último preço, mas continua no normal) não vira deal; fica no log e no `get_price_history`.
+   Falha de coleta conta em `consecutive_failures`; com `MAX_FAILURES` erros seguidos a variação é desligada.
 3. **Motor 2** (`scraping.compare`): para cada candidato, busca em cada marketplace habilitado
    (pelo GTIN/EAN, ou pelo título se não houver GTIN ou a busca vier vazia), filtra anúncios
    equivalentes (`matching.same_product`) e calcula o lucro com a **mediana** dos preços:
@@ -82,8 +85,9 @@ flowchart LR
    margem  = lucro / (compra + frete)
    ```
 4. **Alerta** (`notifier.py`): manda no Telegram se `margem ≥ MIN_MARGIN_PCT` e `lucro ≥ MIN_PROFIT`.
-   Sem nenhum marketplace configurado, manda só a queda de preço.
-   O mesmo produto só é alertado de novo dentro de `REALERT_HOURS` se o preço cair mais.
+   Sem nenhum marketplace configurado, manda só a queda de preço. A mensagem traz o preço normal, a mínima e o valor em outras lojas.
+   O deal é gravado `pending` e só vira `sent` depois do envio confirmado (`failed` tenta de novo no próximo ciclo).
+   A mesma variação só é alertada de novo dentro de `REALERT_HOURS` se o preço cair mais.
 
 Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e para calibrar os parâmetros depois. O **SQLite do runner é a fonte da verdade**; após o ciclo, `app.sync.sync_to_supabase` espelha catálogo/`price_history`/`deals` no Supabase (`DATABASE_URL`) só como **réplica de leitura** (PKs vêm do SQLite; ninguém escreve direto no Supabase). CLI: `python -m app.cli sync-supabase`.
 
@@ -110,42 +114,47 @@ As regras de negócio (`core`) não acessam rede nem banco, por isso os testes c
 
 ```mermaid
 erDiagram
-    product_classes ||--o{ variations : "tem"
-    variations ||--o{ listings : "anunciada em"
-    listings ||--o{ price_history : "tem"
-    listings ||--o{ deals : "gera"
-    variations ||--o{ deals : "ancora"
-    product_classes { int id PK
-                      text name }
+    products ||--o{ variations : "tem"
+    variations ||--o{ price_history : "coletas"
+    variations ||--o{ deals : "gera"
+    deals ||--o{ market_quotes : "revenda"
+    products { int id PK
+               text name
+               text name_norm UK "sem acento/caixa"
+               text archived_at }
     variations { int id PK
-                 int class_id FK
-                 text name
-                 text gtin }
-    listings { int id PK
-               int variation_id FK
-               text site
-               text url UK
-               text title
-               real target_price
-               real last_price
-               int enabled }
-    price_history { int listing_id FK
-                    real price
-                    text seen_at }
-    deals { int listing_id FK
-            int variation_id FK
-            real buy_price
-            text best_channel
-            real market_price
-            real profit
-            real margin
-            text details
-            int alerted }
+                 int product_id FK
+                 text name "ex.: 128GB Preto"
+                 text gtin
+                 text store "host da URL"
+                 text url UK
+                 int target_price_cents
+                 int last_price_cents
+                 text last_status "never|ok|out_of_stock|error"
+                 int consecutive_failures
+                 bool enabled
+                 text archived_at }
+    price_history { int variation_id FK
+                    int price_cents
+                    bool in_stock
+                    timestamptz seen_at }
+    deals { int variation_id FK
+            int buy_price_cents
+            text reason_code
+            int normal_price_cents "mediana da janela"
+            int min_price_cents
+            int market_price_cents "outras lojas"
+            text alert_status "skipped|pending|sent|failed" }
+    market_quotes { int deal_id FK
+                    text channel
+                    int median_price_cents
+                    int profit_cents
+                    int margin_bp }
     kv { text key PK
-         text value "ex.: token OAuth do ML" }
+         text value "token do ML, watermarks do sync (nunca sincronizado)" }
 ```
 
-Datas em ISO-8601 UTC (texto). SQL sem recursos específicos do SQLite, salvo `AUTOINCREMENT` e `ON CONFLICT`, que o Postgres (Supabase) também suporta (`SERIAL`/`IDENTITY`).  
+Dinheiro em **centavos** (`INTEGER`); a API e o MCP falam em reais. Datas ISO-8601 UTC: texto no SQLite, `timestamptz` no Postgres. Nada é apagado: `archived_at` tira do monitoramento sem perder histórico. Modelo detalhado: [SDD-001](sdd/SDD-001-dados-e-mcp.md).
 Catálogo: [ADR 002](adr/002-catalogo-via-mcp.md).
 
 **Onde vive:** SQLite no runner = verdade; Supabase = réplica de leitura; D1 só kv/locks/índice curto — não substitui `price_history`.  

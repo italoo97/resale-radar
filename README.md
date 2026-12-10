@@ -5,7 +5,7 @@ Monitora lojas, detecta preços abaixo do normal e compara com Mercado Livre e S
 📐 [Arquitetura](docs/ARCHITECTURE.md) · 🗺️ [Roadmap](docs/ROADMAP.md) · 🔌 [MCP Grok+Claude](docs/MCP.md) · ☁️ [Cloudflare](docs/CLOUDFLARE.md) · 🚀 [Fly](docs/DEPLOY-FLY.md) · ⚙️ [GitHub Actions](docs/GITHUB-ACTIONS.md) · ✅ [E2E smoke](docs/E2E-SMOKE.md)
 
 Dois motores:
-- **Motor 1 (caçador)** visita os **listings ativos** do catálogo (MCP → DB), guarda `price_history` por listing e marca como candidato o que cair X% abaixo da média (ou abaixo de `target_price`).
+- **Motor 1 (caçador)** visita as **variações ativas** do catálogo (MCP → DB), guarda o histórico de preço e diz se o preço atual é baixo de verdade: abaixo do normal (mediana de 90 dias), mínima histórica, abaixo do valor em outras lojas ou do `target_price`. "Promoção" que só desfaz um aumento recente é ignorada.
 - **Motor 2 (comparador)** busca cada candidato no Mercado Livre e na Shopee, casa o produto pelo EAN ou pelo título (ancorado na **variation**), calcula o lucro líquido depois das taxas e manda alerta no Telegram se valer a pena.
 
 ```
@@ -59,9 +59,9 @@ Enquanto nenhum marketplace estiver configurado, o sistema já avisa as quedas d
 
 ## 3. Cadastrar o catálogo (MCP)
 
-A fonte do Motor 1 é o catálogo no DB (`product_class` → `variation` → `listing`), não `sites.yaml`.
-Use o MCP (`python -m app.mcp`) com `register_product_class`, `register_variation` e `register_listing` (ver [docs/MCP.md](docs/MCP.md)).
-O ciclo (`hunt-once` manual ou webhook do Cron+DO) lê só listings `enabled` e grava `price_history` por listing.
+A fonte do Motor 1 é o catálogo no DB: **produto → variação (loja + link + último preço) → histórico**, não `sites.yaml`.
+Use o MCP (`python -m app.mcp`) com `register_product` e `register_variation` (ver [docs/MCP.md](docs/MCP.md)).
+O ciclo (`hunt-once` manual ou webhook do Cron+DO) lê só as variações ativas e grava o histórico de cada uma.
 O `worker` local só faz backup periódico — o hunt horário vem do Cloudflare Cron + Durable Object.
 Mantenha o intervalo do Cron gentil (60 min ou mais) e respeite os termos de uso das lojas.
 

@@ -16,7 +16,7 @@ from app.sync.upsert import upsert_payload
 
 log = logging.getLogger(__name__)
 
-_INCREMENTAL_TABLES = ("price_history", "deals")
+_INCREMENTAL_TABLES = ("price_history", "deals", "market_quotes")
 
 
 def _wm_key(table: str) -> str:

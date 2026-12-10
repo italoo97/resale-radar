@@ -1,6 +1,6 @@
 # Supabase — schema e conexão
 
-Schema canônico: `product_classes` → `variations` → `listings` → `price_history` (+ `deals`, `kv`), aplicado via Alembic (`alembic upgrade head`).
+Réplica de leitura do SQLite: `products` → `variations` → `price_history` (+ `deals`, `market_quotes`), aplicada via Alembic (`alembic upgrade head`). A `kv` existe mas nunca é sincronizada.
 
 ## `DATABASE_URL`
 
@@ -44,7 +44,7 @@ python -c "from app.database.session import upgrade_to_head; upgrade_to_head()"
 | `DB_PATH` | Cache local do runner (sempre SQLite) |
 | `DATABASE_URL` | Canônico remoto (Supabase). Vazio = sync off |
 
-O ciclo e o MCP escrevem no SQLite. Após o ciclo (ou `python -m app.cli sync-supabase`), `app.sync.sync_to_supabase` faz upsert de `product_classes`, `variations`, `listings`, `price_history` e `deals` no Postgres, preservando IDs.
+O ciclo e o MCP escrevem no SQLite. Após o ciclo (ou `python -m app.cli sync-supabase`), `app.sync.sync_to_supabase` faz upsert de `products`, `variations`, `price_history`, `deals` e `market_quotes` no Postgres, preservando IDs.
 
 ## Row Level Security (RLS)
 
@@ -53,7 +53,7 @@ Migração `20261210_0002` habilita RLS nas tabelas públicas (sem policies). Co
 Conferir que a anon key **não** devolve dados:
 
 ```bash
-curl -sS "$SUPABASE_URL/rest/v1/listings?select=id" \
+curl -sS "$SUPABASE_URL/rest/v1/variations?select=id" \
   -H "apikey: $SUPABASE_ANON_KEY" \
   -H "Authorization: Bearer $SUPABASE_ANON_KEY"
 ```

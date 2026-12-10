@@ -80,26 +80,19 @@ def _run() -> list[Step]:
     # --- 1. MCP register ---
     try:
         from app import database as db
-        from app.mcp.service import (
-            list_catalog,
-            register_listing,
-            register_product_class,
-            register_variation,
-        )
+        from app.mcp.service import list_catalog, register_product, register_variation
 
         db.get_engine(reset=True)
-        c = register_product_class("E2E Smoke Class")
-        v = register_variation(c["id"], "default", gtin="000")
-        l = register_listing(
-            v["id"], "e2e", "https://e2e.example/item-smoke", "E2E Item", target_price=100,
-        )
-        tree = list_catalog(class_id=c["id"])
-        assert tree["count_classes"] == 1
-        add("mcp-register", "MCP register_* + list_catalog", "pass", f"listing_id={l['id']}")
-        listing_id = l["id"]
+        p = register_product("E2E Smoke Produto")
+        v = register_variation(p["id"], "default", "https://example.com/item-smoke",
+                               title="E2E Item", target_price=100)
+        tree = list_catalog(product_id=p["id"])
+        assert tree["items"][0]["variations"][0]["id"] == v["id"]
+        add("mcp-register", "MCP register_* + list_catalog", "pass", f"variation_id={v['id']}")
+        variation_id = v["id"]
     except Exception as e:
         add("mcp-register", "MCP register_* + list_catalog", "fail", str(e))
-        listing_id = None
+        variation_id = None
 
     # --- 2. Runner cycle (injected items, no Playwright) ---
     try:
@@ -113,8 +106,8 @@ def _run() -> list[Step]:
 
         cycle_mod.all_marketplaces = _noop_markets  # type: ignore
         item = Scraped(
-            "e2e", "https://e2e.example/item-smoke", "E2E Item", 90.0,
-            listing_id=listing_id, target_price=100,
+            "example.com", "https://example.com/item-smoke", "E2E Item", 90.0,
+            variation_id=variation_id, target_price=100,
         )
         summary = run_cycle(items=[item])
         assert "scraped" in summary
