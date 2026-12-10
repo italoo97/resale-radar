@@ -37,4 +37,17 @@ python -c "from app.database.session import upgrade_to_head; upgrade_to_head()"
 | IPv6 / rede restrita | Session pooler costuma funcionar melhor que direct `db.<ref>.supabase.co` |
 | Senha com caracteres especiais | URL-encode (`@` → `%40`, etc.) |
 
-SQLite local (`DB_PATH`) continua válido quando `DATABASE_URL` está vazio (dev/testes).
+## Papéis
+
+| Variável | Papel |
+|---|---|
+| `DB_PATH` | Cache local do runner (sempre SQLite) |
+| `DATABASE_URL` | Canônico remoto (Supabase). Vazio = sync off |
+
+O ciclo e o MCP escrevem no SQLite. Após o ciclo (ou `python -m app.cli sync-supabase`), `app.sync.sync_to_supabase` faz upsert de `product_classes`, `variations`, `listings`, `price_history`, `deals` e `kv` no Postgres, preservando IDs.
+
+```bash
+python -m app.cli sync-supabase
+```
+
+Pacote: `app/sync/` (`export.py`, `upsert.py`, `service.py`).

@@ -1,4 +1,8 @@
-"""Engine / Session SQLAlchemy + bootstrap Alembic."""
+"""Engine / Session SQLAlchemy + bootstrap Alembic.
+
+Runner usa sempre SQLite (`DB_PATH`) como cache local.
+`DATABASE_URL` (Supabase) é destino remoto de sync / Alembic remoto.
+"""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -13,6 +17,8 @@ from app import config
 
 _engine: Engine | None = None
 _SessionLocal: sessionmaker[Session] | None = None
+_remote_engine: Engine | None = None
+_RemoteSessionLocal: sessionmaker[Session] | None = None
 
 
 def now() -> str:
@@ -48,15 +54,33 @@ def normalize_database_url(url: str) -> str:
 
 
 def database_url(path: str | None = None) -> str:
-    """URL SQLAlchemy. Prefere DATABASE_URL; senão sqlite em DB_PATH."""
-    if not path and config.DATABASE_URL:
-        return normalize_database_url(config.DATABASE_URL)
+    """URL do cache local (sempre SQLite em DB_PATH)."""
     db_path = Path(path or config.DB_PATH)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     return f"sqlite:///{db_path.resolve()}"
 
 
+def remote_database_url() -> str | None:
+    """URL do canônico (Supabase). None se `DATABASE_URL` vazio."""
+    if not config.DATABASE_URL:
+        return None
+    return normalize_database_url(config.DATABASE_URL)
+
+
+def _make_engine(url: str) -> Engine:
+    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    engine = create_engine(url, future=True, connect_args=connect_args)
+    if url.startswith("sqlite"):
+
+        @event.listens_for(engine, "connect")
+        def _fk(dbapi_conn, _connection_record):  # noqa: ANN001
+            dbapi_conn.execute("PRAGMA foreign_keys=ON")
+
+    return engine
+
+
 def get_engine(url: str | None = None, *, reset: bool = False) -> Engine:
+    """Engine do cache local (SQLite)."""
     global _engine, _SessionLocal
     if reset:
         if _engine is not None:
@@ -64,15 +88,28 @@ def get_engine(url: str | None = None, *, reset: bool = False) -> Engine:
         _engine = None
         _SessionLocal = None
     if _engine is None:
-        u = url or database_url()
-        connect_args = {"check_same_thread": False} if u.startswith("sqlite") else {}
-        _engine = create_engine(u, future=True, connect_args=connect_args)
-        if u.startswith("sqlite"):
-            @event.listens_for(_engine, "connect")
-            def _fk(dbapi_conn, _connection_record):  # noqa: ANN001
-                dbapi_conn.execute("PRAGMA foreign_keys=ON")
+        _engine = _make_engine(url or database_url())
         _SessionLocal = sessionmaker(bind=_engine, autoflush=False, autocommit=False, future=True)
     return _engine
+
+
+def get_remote_engine(*, reset: bool = False) -> Engine | None:
+    """Engine remoto (Supabase). None se não configurado."""
+    global _remote_engine, _RemoteSessionLocal
+    if reset:
+        if _remote_engine is not None:
+            _remote_engine.dispose()
+        _remote_engine = None
+        _RemoteSessionLocal = None
+    remote = remote_database_url()
+    if not remote:
+        return None
+    if _remote_engine is None:
+        _remote_engine = _make_engine(remote)
+        _RemoteSessionLocal = sessionmaker(
+            bind=_remote_engine, autoflush=False, autocommit=False, future=True,
+        )
+    return _remote_engine
 
 
 def SessionLocal() -> Session:
@@ -81,14 +118,36 @@ def SessionLocal() -> Session:
     return _SessionLocal()
 
 
+def RemoteSessionLocal() -> Session:
+    eng = get_remote_engine()
+    if eng is None or _RemoteSessionLocal is None:
+        raise RuntimeError("DATABASE_URL não configurado (Supabase remoto)")
+    return _RemoteSessionLocal()
+
+
 @contextmanager
 def connect(path: str | None = None):
-    """Context manager de Session (nome legado `connect`)."""
+    """Context manager de Session local (nome legado `connect`)."""
     if path:
         get_engine(database_url(path), reset=True)
     else:
         get_engine()
     session = SessionLocal()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+@contextmanager
+def remote_connect():
+    """Context manager de Session remota (Supabase)."""
+    get_remote_engine()
+    session = RemoteSessionLocal()
     try:
         yield session
         session.commit()
@@ -105,26 +164,40 @@ def _alembic_cfg(url: str | None = None):
     root = Path(__file__).resolve().parents[2]
     cfg = Config(str(root / "alembic.ini"))
     cfg.set_main_option("script_location", str(root / "alembic"))
-    cfg.set_main_option("sqlalchemy.url", url or database_url())
+    cfg.set_main_option("sqlalchemy.url", url or remote_database_url() or database_url())
     return cfg
 
 
-def upgrade_to_head(url: str | None = None) -> None:
-    """Aplica migrations Alembic até head (baseline do catálogo)."""
+def _run_alembic_upgrade(engine: Engine, cfg_url: str) -> None:
     from alembic import command
 
-    engine = get_engine(url)
     insp = inspect(engine)
     tables = set(insp.get_table_names())
-    cfg = _alembic_cfg(str(engine.url))
+    cfg = _alembic_cfg(cfg_url)
     if "alembic_version" not in tables and "product_classes" in tables:
         command.stamp(cfg, "head")
     else:
         command.upgrade(cfg, "head")
 
 
+def upgrade_to_head(url: str | None = None) -> None:
+    """Aplica migrations Alembic no cache local (SQLite)."""
+    engine = get_engine(url) if url else get_engine()
+    _run_alembic_upgrade(engine, url or database_url())
+
+
+def upgrade_remote_to_head() -> None:
+    """Aplica migrations no remoto (DATABASE_URL / Supabase)."""
+    remote = remote_database_url()
+    if not remote:
+        raise RuntimeError("DATABASE_URL não configurado")
+    engine = get_remote_engine()
+    assert engine is not None
+    _run_alembic_upgrade(engine, remote)
+
+
 def init(session: Session | None = None) -> None:
-    """Garante schema via Alembic + migração de dados legados."""
+    """Garante schema local via Alembic + migração de dados legados."""
     from app.database.migrate import migrate_legacy_products
 
     upgrade_to_head()

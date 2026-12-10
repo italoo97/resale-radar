@@ -21,8 +21,9 @@ if _env.exists():
         _k, _sep, _v = _line.partition("=")
         if _sep and not _k.strip().startswith("#"):
             os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
+# Cache local do runner (sempre SQLite).
 DB_PATH = os.getenv("DB_PATH", str(BASE_DIR / "data" / "ofertas.db"))
-# Preferido para SQLAlchemy (postgresql+psycopg://... Supabase; vazio = sqlite).
+# Canônico remoto (Supabase). Vazio = sync desligado. Secrets só no .env.
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 SITES_FILE = os.getenv("SITES_FILE", str(BASE_DIR / "config" / "sites.yaml"))
 

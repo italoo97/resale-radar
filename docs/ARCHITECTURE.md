@@ -84,7 +84,7 @@ flowchart LR
    Sem nenhum marketplace configurado, manda só a queda de preço.
    O mesmo produto só é alertado de novo dentro de `REALERT_HOURS` se o preço cair mais.
 
-Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e para calibrar os parâmetros depois. No alvo híbrido, o runner faz upsert desses dados no Supabase após o ciclo.
+Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e para calibrar os parâmetros depois. Após o ciclo, `app.sync.sync_to_supabase` faz upsert do catálogo/`price_history`/`deals` no Supabase (`DATABASE_URL`); SQLite (`DB_PATH`) permanece cache local. CLI: `python -m app.cli sync-supabase`.
 
 ## Módulos (pacotes)
 
@@ -93,6 +93,7 @@ Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e par
 | `app/config/` | `.env` / settings | não |
 | `app/core/` | `pricing`, `matching` (regras puras) | não |
 | `app/database/` | `session` / `repository` / `migrate` / `models` + Alembic | não |
+| `app/sync/` | upsert SQLite → Supabase (`export` / `upsert` / `service`) | sim (Postgres) |
 | `app/scraping/` | `listings`, `browser`, `jsonld`, `list_mode`, `hunt`, `compare`, `cycle`, `legacy_sites` | sim |
 | `app/marketplaces/` | ML, Shopee (`enabled` / `search`) | sim |
 | `app/notifications/` | Telegram | sim |

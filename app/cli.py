@@ -2,6 +2,7 @@
 
   python -m app.cli worker         # roda o agendador (fica em loop)
   python -m app.cli hunt-once      # um ciclo agora
+  python -m app.cli sync-supabase  # upsert SQLite → Supabase
   python -m app.cli ml-auth        # autoriza o Mercado Livre (1ª vez)
   python -m app.cli test-market "iphone 15 128gb"
   python -m app.cli test-telegram
@@ -11,6 +12,7 @@ import sys
 
 from app import config, database as db, notifications as notifier
 from app.scraping import engines
+from app.sync import sync_to_supabase
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -54,6 +56,8 @@ def main() -> None:
         worker()
     elif cmd == "hunt-once":
         print(engines.run_cycle())
+    elif cmd == "sync-supabase":
+        print(sync_to_supabase())
     elif cmd == "ml-auth":
         ml_auth()
     elif cmd == "test-market":

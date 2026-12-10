@@ -34,5 +34,12 @@ def run_cycle(sites: list[dict] | None = None, items: list[Scraped] | None = Non
         "alerts": alerts,
         "markets": [m.name for m in markets],
     }
+    try:
+        from app.sync import sync_to_supabase
+
+        summary["sync"] = sync_to_supabase()
+    except Exception as e:  # noqa: BLE001
+        log.exception("sync supabase falhou: %s", e)
+        summary["sync"] = {"skipped": False, "error": str(e)}
     log.info("ciclo: %s", summary)
     return summary

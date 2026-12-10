@@ -141,7 +141,9 @@ def test_full_cycle(monkeypatch):
     for _ in range(3):
         assert engines.run_cycle(items=[item(250)])["candidates"] == 0
     s = engines.run_cycle(items=[item(150)])
-    assert s == {"scraped": 1, "candidates": 1, "alerts": 1, "markets": ["FakeML"]}
+    assert s["scraped"] == 1 and s["candidates"] == 1 and s["alerts"] == 1
+    assert s["markets"] == ["FakeML"]
+    assert s["sync"]["skipped"] is True
     assert "Lucro estimado" in sent[-1]
     assert engines.run_cycle(items=[item(150)])["alerts"] == 0
     assert engines.run_cycle(items=[item(140)])["alerts"] == 1

@@ -6,16 +6,16 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from app import config as app_config
 from app.database.models import Base
-from app.database.session import database_url
+from app.database.session import database_url, remote_database_url
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
-config.set_main_option("sqlalchemy.url", app_config.DATABASE_URL or database_url())
+# Remoto (Supabase) se DATABASE_URL set; senão SQLite local.
+config.set_main_option("sqlalchemy.url", remote_database_url() or database_url())
 
 
 def run_migrations_offline() -> None:
