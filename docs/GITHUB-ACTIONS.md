@@ -3,7 +3,7 @@
 Repo: **https://github.com/italoo97/resale-radar**  
 Remote SSH: `git@github.com:italoo97/resale-radar.git`  
 
-Nota: o remoto GitHub está em **object-format=sha256** (vazio assim criado). O clone local foi convertido para sha256 para permitir push; clones novos do GitHub já vêm corretos.
+Nota: o remoto GitHub está em **object-format=sha256** (vazio assim criado). O clone local foi convertido para sha256 para permitir push. Os workflows **não** usam `actions/checkout` (init sha1); fazem `git init --object-format=sha256` + fetch do `GITHUB_SHA`.
 ## Branch strategy
 
 | Branch | Role |
