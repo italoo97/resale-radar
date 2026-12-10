@@ -147,7 +147,8 @@ Datas em ISO-8601 UTC (texto). SQL sem recursos específicos do SQLite, salvo `A
 Catálogo: [ADR 002](adr/002-catalogo-via-mcp.md). `db.init` migra `products` flat legado → class/variation/listing.
 
 **Onde vive no alvo:** schema canônico no Supabase; SQLite espelha no runner; D1 só kv/locks/índice curto — não substitui `price_history`.  
-Conexão / Alembic / quirks do Session pooler: [SUPABASE.md](SUPABASE.md).
+Conexão / Alembic / quirks do Session pooler: [SUPABASE.md](SUPABASE.md).  
+Scaffold Cloudflare (Worker hello + D1/R2/DO): [CLOUDFLARE.md](CLOUDFLARE.md) e pasta `cloudflare/`.
 
 ## Adicionar um marketplace
 

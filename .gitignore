@@ -4,3 +4,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+cloudflare/node_modules/
+cloudflare/.wrangler/
+cloudflare/.dev.vars
+cloudflare/dist/
