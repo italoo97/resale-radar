@@ -1,6 +1,8 @@
 """CRUD / queries do catálogo e deals."""
 from __future__ import annotations
 
+import json
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -191,3 +193,29 @@ def kv_set(session: Session, key: str, value: str) -> None:
 
 def count_table(session: Session, model) -> int:
     return int(session.scalar(select(func.count()).select_from(model)) or 0)
+
+
+def deal_to_dict(d: Deal) -> dict:
+    """Serializa um Deal com listing/variation já carregados (joinedload)."""
+    l = d.listing
+    v = l.variation
+    c = v.product_class
+    return {
+        "id": d.id,
+        "listing_id": d.listing_id,
+        "variation_id": d.variation_id,
+        "buy_price": d.buy_price,
+        "best_channel": d.best_channel,
+        "market_price": d.market_price,
+        "profit": d.profit,
+        "margin": d.margin,
+        "details": json.loads(d.details or "{}"),
+        "alerted": d.alerted,
+        "created_at": d.created_at,
+        "title": l.title,
+        "url": l.url,
+        "site": l.site,
+        "image": l.image,
+        "variation_name": v.name,
+        "class_name": c.name,
+    }

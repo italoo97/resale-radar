@@ -14,6 +14,7 @@ from app.database.repository import (  # noqa: F401
     create_listing,
     create_product_class,
     create_variation,
+    deal_to_dict,
     get_listing_by_url,
     history_prices,
     insert_deal,

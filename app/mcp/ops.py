@@ -1,13 +1,12 @@
 """Operações MCP além do catálogo: deals, history, hunt, telegram."""
 from __future__ import annotations
 
-import json
-
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
 from app import config, database as db, notifications as notifier
 from app.database.models import Deal, Listing, PriceHistory, Variation
+from app.database.repository import deal_to_dict
 
 
 def list_deals(only_good: bool = True, limit: int = 50) -> dict:
@@ -26,28 +25,7 @@ def list_deals(only_good: bool = True, limit: int = 50) -> dict:
         )
         if only_good:
             q = q.where(Deal.alerted == 1)
-        rows = []
-        for d in session.scalars(q).unique().all():
-            l = d.listing
-            v = l.variation
-            rows.append({
-                "id": d.id,
-                "listing_id": d.listing_id,
-                "variation_id": d.variation_id,
-                "buy_price": d.buy_price,
-                "best_channel": d.best_channel,
-                "market_price": d.market_price,
-                "profit": d.profit,
-                "margin": d.margin,
-                "details": json.loads(d.details or "{}"),
-                "alerted": d.alerted,
-                "created_at": d.created_at,
-                "title": l.title,
-                "url": l.url,
-                "site": l.site,
-                "variation_name": v.name,
-                "class_name": v.product_class.name,
-            })
+        rows = [deal_to_dict(d) for d in session.scalars(q).unique().all()]
         return {"deals": rows, "count": len(rows)}
 
 
