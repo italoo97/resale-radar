@@ -27,9 +27,7 @@ def test_run_cycle_webhook_accepts_202(monkeypatch):
         "app.api.routes.webhook.run_cycle",
         lambda: called.append(1) or {"ok": True},
     )
-    # ensure lock free
-    if webhook_mod._cycle_lock.locked():
-        webhook_mod._cycle_lock.release()
+    assert not webhook_mod.CYCLE_LOCK.locked()
 
     body = '{"action":"hunt-once"}'
     client = TestClient(app)
@@ -37,7 +35,7 @@ def test_run_cycle_webhook_accepts_202(monkeypatch):
     assert r.status_code == 202
     assert r.json() == {"ok": True, "accepted": True}
     assert called == [1]
-    assert not webhook_mod._cycle_lock.locked()
+    assert not webhook_mod.CYCLE_LOCK.locked()
 
 
 def test_run_cycle_webhook_409_when_busy(monkeypatch):
@@ -48,7 +46,7 @@ def test_run_cycle_webhook_409_when_busy(monkeypatch):
         "app.api.routes.webhook.run_cycle",
         lambda: called.append(1),
     )
-    assert webhook_mod._cycle_lock.acquire(blocking=False)
+    assert webhook_mod.CYCLE_LOCK.acquire(blocking=False)
     try:
         body = '{"action":"hunt-once"}'
         client = TestClient(app)
@@ -59,4 +57,19 @@ def test_run_cycle_webhook_409_when_busy(monkeypatch):
         assert r.json() == {"ok": True, "skipped": True, "reason": "cycle_running"}
         assert called == []
     finally:
-        webhook_mod._cycle_lock.release()
+        webhook_mod.CYCLE_LOCK.release()
+
+
+def test_run_cycle_raises_busy_for_any_caller():
+    """O lock vive em run_cycle: MCP e CLI também são barrados."""
+    import pytest
+
+    from app.scraping import CycleBusy, run_cycle
+    from app.scraping.cycle import CYCLE_LOCK
+
+    assert CYCLE_LOCK.acquire(blocking=False)
+    try:
+        with pytest.raises(CycleBusy):
+            run_cycle(items=[])
+    finally:
+        CYCLE_LOCK.release()

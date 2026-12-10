@@ -76,7 +76,12 @@ def _make_engine(url: str) -> Engine:
 
         @event.listens_for(engine, "connect")
         def _fk(dbapi_conn, _connection_record):  # noqa: ANN001
+            # WAL: leitores (API/MCP) não bloqueiam o escritor (ciclo).
+            # busy_timeout: escritores concorrentes esperam em vez de "database is locked".
             dbapi_conn.execute("PRAGMA foreign_keys=ON")
+            dbapi_conn.execute("PRAGMA busy_timeout=5000")
+            if ":memory:" not in url:
+                dbapi_conn.execute("PRAGMA journal_mode=WAL")
 
     return engine
 

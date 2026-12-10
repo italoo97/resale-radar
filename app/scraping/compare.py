@@ -49,25 +49,25 @@ def process_candidate(conn, listing_id: int, buy_price: float, reason: str,
     fresh = prev is None or buy_price < prev.buy_price
     should_alert = fresh and (good or not markets)
 
-    db.insert_deal(
+    # Grava como não alertado; só marca depois do envio confirmado.
+    # Se o envio falhar, o dedupe não bloqueia a nova tentativa no próximo ciclo.
+    deal_id = db.insert_deal(
         conn, listing_id, product["variation_id"], buy_price,
         best.channel if best else None, best.market_price if best else None,
         best.profit if best else None, best.margin if best else None,
         json.dumps({"reason": reason, "channels": [asdict(r) for r in results]}, ensure_ascii=False),
-        1 if should_alert else 0,
+        0,
     )
     conn.commit()
+    if not should_alert:
+        return False
 
-    if should_alert and good:
-        notifier.send(
-            notifier.format_deal(product, buy_price, reason, best, results[1:]),
-            listing_id=listing_id,
-            buy_price=buy_price,
-        )
-    elif should_alert:
-        notifier.send(
-            notifier.format_drop(product, buy_price, reason),
-            listing_id=listing_id,
-            buy_price=buy_price,
-        )
-    return should_alert
+    text = (notifier.format_deal(product, buy_price, reason, best, results[1:]) if good
+            else notifier.format_drop(product, buy_price, reason))
+    sent = notifier.send(text, listing_id=listing_id, buy_price=buy_price)
+    if sent:
+        db.mark_deal_alerted(conn, deal_id)
+        conn.commit()
+    else:
+        log.warning("alerta não enviado (listing %s); nova tentativa no próximo ciclo", listing_id)
+    return sent

@@ -246,3 +246,29 @@ def test_api():
     stats = c.get("/api/stats", headers={"X-Token": "s3"}).json()
     assert "classes" in stats and "variations" in stats
     assert c.get("/").status_code == 200
+
+
+def test_failed_send_keeps_deal_unalerted_and_retries(monkeypatch):
+    """I4: se o Telegram falhar, o deal não fica alertado e o próximo ciclo tenta de novo."""
+    outcomes = [False, True]
+    monkeypatch.setattr(
+        "app.scraping.compare.notifier.send", lambda t, **kw: outcomes.pop(0),
+    )
+    monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
+    item = lambda p: Scraped("loja", "https://loja/z", "Liquidificador Z", p, target_price=100)  # noqa: E731
+    assert run_cycle(items=[item(90)])["alerts"] == 0
+    assert run_cycle(items=[item(90)])["alerts"] == 1
+    with db.connect() as session:
+        flags = [d.alerted for d in session.scalars(select(Deal).order_by(Deal.id))]
+    assert flags == [0, 1]
+
+
+def test_one_bad_item_does_not_drop_the_others(monkeypatch):
+    """I3: savepoint por item."""
+    monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
+    ok = Scraped("loja", "https://loja/ok", "Produto OK", 50)
+    bad = Scraped("loja", "https://loja/bad", "Produto Bad", 50, listing_id=999999)
+    s = run_cycle(items=[bad, ok])
+    assert s["scraped"] == 2
+    with db.connect() as session:
+        assert db.get_listing_by_url(session, "https://loja/ok") is not None

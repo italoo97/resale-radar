@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 
 from app import database as db
 from app.marketplaces import all_marketplaces
@@ -12,13 +13,32 @@ from app.scraping.scraper import Scraped, scrape_all
 
 log = logging.getLogger(__name__)
 
+# Um ciclo por processo, venha de webhook, CLI ou MCP.
+# ponytail: lock de processo; com mais de uma máquina, usar o lock do DO como fonte.
+CYCLE_LOCK = threading.Lock()
+
+
+class CycleBusy(RuntimeError):
+    """Já existe um ciclo rodando neste processo."""
+
 
 def run_cycle(sites: list[dict] | None = None, items: list[Scraped] | None = None) -> dict:
     """Um ciclo. Por padrão lê listings `enabled` do DB (não `sites.yaml`).
 
     - `items`: injeta resultados já raspados (testes).
     - `sites`: override legado no formato YAML (fixtures / debug).
+
+    Levanta `CycleBusy` se outro ciclo estiver rodando.
     """
+    if not CYCLE_LOCK.acquire(blocking=False):
+        raise CycleBusy("ciclo já em andamento")
+    try:
+        return _run_cycle(sites, items)
+    finally:
+        CYCLE_LOCK.release()
+
+
+def _run_cycle(sites: list[dict] | None, items: list[Scraped] | None) -> dict:
     with db.connect() as conn:
         db.init(conn)
         if items is None:

@@ -20,6 +20,7 @@ from app.database.repository import (  # noqa: F401
     insert_deal,
     kv_get,
     kv_set,
+    mark_deal_alerted,
     list_active_listings,
     listing_context,
     recent_deal,

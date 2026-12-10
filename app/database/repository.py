@@ -161,8 +161,8 @@ def recent_deal(session: Session, listing_id: int, hours: int) -> Deal | None:
 
 
 def insert_deal(session: Session, listing_id: int, variation_id: int | None, buy_price: float,
-                best_channel, market_price, profit, margin, details: str, alerted: int) -> None:
-    session.add(Deal(
+                best_channel, market_price, profit, margin, details: str, alerted: int) -> int:
+    deal = Deal(
         listing_id=listing_id,
         variation_id=variation_id,
         buy_price=buy_price,
@@ -173,8 +173,17 @@ def insert_deal(session: Session, listing_id: int, variation_id: int | None, buy
         details=details,
         alerted=alerted,
         created_at=now(),
-    ))
+    )
+    session.add(deal)
     session.flush()
+    return deal.id
+
+
+def mark_deal_alerted(session: Session, deal_id: int) -> None:
+    deal = session.get(Deal, deal_id)
+    if deal is not None:
+        deal.alerted = 1
+        session.flush()
 
 
 def kv_get(session: Session, key: str) -> str | None:

@@ -57,9 +57,12 @@ def run_hunt_once(*, confirm: bool = False) -> dict:
         )
     if not confirm:
         raise ValueError("passe confirm=true para disparar um ciclo (ação custosa)")
-    from app.scraping import run_cycle
+    from app.scraping import CycleBusy, run_cycle
 
-    summary = run_cycle()
+    try:
+        summary = run_cycle()
+    except CycleBusy as e:
+        raise ValueError("já existe um ciclo rodando; tente de novo em alguns minutos") from e
     return {"ok": True, "guarded": True, "summary": summary}
 
 
