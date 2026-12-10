@@ -15,12 +15,11 @@ class Browser:
     def __enter__(self):
         from playwright.sync_api import sync_playwright  # import tardio: testes não precisam
         self._pw = sync_playwright().start()
-        # USER app (uid 1000) no container: sandbox nativo do Chromium.
-        # ponytail: se o seccomp padrão do Docker matar o Chromium com sandbox,
-        # volte chromium_sandbox=False e use um perfil seccomp do Chromium.
+        # ponytail: sandbox desligado; o container roda como não-root. Para ligar,
+        # teste na VM com um perfil seccomp do Chromium.
         self._browser = self._pw.chromium.launch(
             headless=True,
-            chromium_sandbox=True,
+            chromium_sandbox=False,
             executable_path=os.getenv("CHROMIUM_PATH") or None,
         )
         self.ctx = self._browser.new_context(user_agent=UA, locale="pt-BR",
