@@ -70,6 +70,8 @@ RUNNER_WEBHOOK_SECRET = os.getenv("RUNNER_WEBHOOK_SECRET", "")
 
 # MCP: liberar run_hunt_once (1/true/yes)
 MCP_ALLOW_HUNT = os.getenv("MCP_ALLOW_HUNT", "").strip().lower() in ("1", "true", "yes")
+# MCP HTTP OAuth / static bearer (see docs/MCP.md) — values read at request time via os.getenv:
+# MCP_PUBLIC_BASE_URL, MCP_OAUTH_CLIENT_ID, MCP_OAUTH_PASSWORD, MCP_CLIENT_SECRET, MCP_HTTP
 
 # Backup → Cloudflare R2 (S3 API). Vazio = só snapshot local.
 R2_ACCOUNT_ID = os.getenv("R2_ACCOUNT_ID", "")

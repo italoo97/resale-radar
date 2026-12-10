@@ -73,54 +73,76 @@ Mesmo bloco em `claude_desktop_config.json` (`mcpServers.ofertas`).
 
 ### Produção (recomendado): mesmo app Fly `ofertas-runner`
 
-O processo `uvicorn` monta o MCP **streamable-http** em **`/mcp`**, com auth pelo mesmo `PORTAL_TOKEN` do portal:
+O processo `uvicorn` monta o MCP **streamable-http** em **`/mcp`**, com **OAuth 2.1 + PKCE** (caminho Grok.com) e Bearer estático opcional (CLI / xAI API):
 
 | | |
 |---|---|
-| **URL pública** | `https://ofertas-runner.fly.dev/mcp/` (barra final; streamable-http) |
-| **Auth** | `Authorization: Bearer <PORTAL_TOKEN>` **ou** header `X-Token: <PORTAL_TOKEN>` |
+| **MCP URL** | `https://ofertas-runner.fly.dev/mcp/` (barra final) |
+| **Auth (Grok.com Custom Connector)** | OAuth 2.1 authorization code + PKCE — **não** static bearer / `?token=` |
+| **Auth (CLI / xAI API)** | `Authorization: Bearer <MCP_CLIENT_SECRET\|PORTAL_TOKEN>` ou `X-Token` |
 | **Toggle** | `MCP_HTTP=0` desliga o mount (default `1`) |
 
-Não imprima o token. No Fly ele já está em `fly secrets` (`PORTAL_TOKEN`).
+**Nunca** cole `PORTAL_TOKEN` / `MCP_OAUTH_PASSWORD` / `MCP_CLIENT_SECRET` no chat. Segredos só em `fly secrets` / password manager / formulário `/login` no browser.
 
-#### Grok Bot / connectors (UI)
+### Grok.com Custom Connector — passos exatos (OAuth)
+
+O formulário Custom do [grok.com/connectors](https://grok.com/connectors) é **só OAuth** (recusa bearer estático). Use estes valores (client público pré-registrado, PKCE, sem secret):
+
+| Campo | Valor |
+|---|---|
+| **MCP server URL** | `https://ofertas-runner.fly.dev/mcp/` |
+| **Client ID** | `ofertas-grok` (ou o valor de `MCP_OAUTH_CLIENT_ID` no Fly) |
+| **Client Secret** | *(deixe em branco)* |
+| **Authorization Endpoint** | `https://ofertas-runner.fly.dev/authorize` |
+| **Token Endpoint** | `https://ofertas-runner.fly.dev/token` |
+| **Scopes** | `mcp` |
+| **Token Auth Method** | `none (PKCE only)` |
+| **Redirect URI** (fixo do lado Grok) | `https://grok.com/connectors-oauth-exchange-code/` |
+
+Passo a passo:
 
 1. Abra [grok.com/connectors](https://grok.com/connectors) → **New Connector** → **Custom**.
-2. Transport: **Streamable HTTP**.
-3. Server URL: `https://ofertas-runner.fly.dev/mcp/`
-4. Auth / headers (static bearer ou custom header):
-   - `Authorization: Bearer <PORTAL_TOKEN>`
-   - (alternativa) `X-Token: <PORTAL_TOKEN>`
+2. Cole a **MCP server URL** acima.
+3. Preencha Client ID / endpoints / scope / Token Auth Method conforme a tabela (secret vazio).
+4. **Save and Continue** — o browser abre `https://ofertas-runner.fly.dev/login`.
+5. Digite a senha do runner **só no formulário do browser** (`MCP_OAUTH_PASSWORD` se existir; senão o mesmo valor do portal em `PORTAL_TOKEN`).
+6. Após Authorize, o Grok guarda o access/refresh token no connector — não há token na URL (`?token=` é proibido).
 
-Grok Bot aceita static bearer e custom headers ([docs](https://docs.grok.com/grok-bot/mcp)).
+Descoberta automática (clientes que suportam RFC 8414/9728):
 
-#### Grok CLI / config.toml
+- AS metadata: `https://ofertas-runner.fly.dev/.well-known/oauth-authorization-server`
+- Protected resource: `https://ofertas-runner.fly.dev/.well-known/oauth-protected-resource/mcp`
+- DCR (opcional): `POST https://ofertas-runner.fly.dev/register`
+
+### Grok CLI / config.toml (Bearer estático)
+
+Clientes que **aceitam** header Authorization (CLI / API), não o Custom Connector web:
 
 ```toml
 [mcp_servers.ofertas]
 url = "https://ofertas-runner.fly.dev/mcp/"
-headers = { Authorization = "Bearer ${PORTAL_TOKEN}" }
+headers = { Authorization = "Bearer ${MCP_CLIENT_SECRET}" }
 ```
 
 Ou:
 
 ```bash
 grok mcp add --transport http ofertas https://ofertas-runner.fly.dev/mcp/ \
-  --header "Authorization: Bearer ${PORTAL_TOKEN}"
+  --header "Authorization: Bearer ${MCP_CLIENT_SECRET}"
 ```
 
-#### xAI API (`tools` remote MCP)
+### xAI API (`tools` remote MCP)
 
 ```json
 {
   "type": "mcp",
   "server_url": "https://ofertas-runner.fly.dev/mcp/",
   "server_label": "ofertas",
-  "authorization": "<PORTAL_TOKEN>"
+  "authorization": "<MCP_CLIENT_SECRET or PORTAL_TOKEN>"
 }
 ```
 
-(`authorization` vira `Authorization: Bearer …` no cliente xAI.)
+(`authorization` vira `Authorization: Bearer …` no cliente xAI. Não use isso no Custom Connector web.)
 
 ### Dev local (processo MCP separado)
 
@@ -129,27 +151,44 @@ grok mcp add --transport http ofertas https://ofertas-runner.fly.dev/mcp/ \
 MCP_ALLOW_HUNT=0 python -m app.mcp --transport streamable-http --host 127.0.0.1 --port 8765 --path /mcp
 ```
 
-Endpoint local: `http://127.0.0.1:8765/mcp`.
+Endpoint local: `http://127.0.0.1:8765/mcp`. OAuth do runner embutido exige o processo `uvicorn` (`app.api`).
 
 ### Cloudflare Access (opcional, camada extra)
 
-Se quiser Access **além** do `PORTAL_TOKEN`:
+Se quiser Access **além** do OAuth/Bearer:
 
-1. Zero Trust → **Access → Applications → Self-hosted** no hostname do runner (ou subdomínio).
+1. Zero Trust → **Access → Applications → Self-hosted** no hostname do runner.
 2. Policy Service Auth + service token.
-3. No Grok, some os headers `CF-Access-Client-Id` / `CF-Access-Client-Secret` **e** o Bearer/`X-Token`.
+3. Em clientes que aceitam headers custom (não o Custom Connector OAuth-only), some `CF-Access-Client-Id` / `CF-Access-Client-Secret`.
 
 O Worker Cloudflare **não** embute o protocolo MCP — o bridge HTTP é o Python no runner. Ver [CLOUDFLARE.md](CLOUDFLARE.md).
+
+### Segredos Fly (sem colar no chat)
+
+```bash
+export PATH="$HOME/.fly/bin:$PATH"
+# Senha do formulário /login (opcional; senão usa PORTAL_TOKEN):
+#   openssl rand -hex 24   # guarde no password manager
+#   fly secrets set MCP_OAUTH_PASSWORD -a ofertas-runner   # lê do env da shell
+# Bearer estático opcional para CLI (senão usa PORTAL_TOKEN):
+#   fly secrets set MCP_CLIENT_SECRET -a ofertas-runner
+# URL canônica (default no Fly via FLY_APP_NAME):
+#   fly secrets set MCP_PUBLIC_BASE_URL=https://ofertas-runner.fly.dev -a ofertas-runner
+```
 
 Variáveis:
 
 | Env | Efeito |
 |---|---|
 | `MCP_HTTP` | `1` (default) monta `/mcp` no uvicorn; `0` desliga |
+| `MCP_PUBLIC_BASE_URL` | Issuer/resource base (default `https://$FLY_APP_NAME.fly.dev`) |
+| `MCP_OAUTH_CLIENT_ID` | Client ID público pré-registrado (default `ofertas-grok`) |
+| `MCP_OAUTH_PASSWORD` | Senha do `/login` OAuth; fallback = `PORTAL_TOKEN` |
+| `MCP_CLIENT_SECRET` | Bearer estático CLI/API; fallback = `PORTAL_TOKEN` |
 | `MCP_TRANSPORT` | CLI: `stdio` / `streamable-http` / `sse` |
 | `MCP_HOST` / `MCP_PORT` / `MCP_PATH` | CLI bind HTTP |
 | `MCP_ALLOW_HUNT` | `1` para liberar `run_hunt_once` |
-| `PORTAL_TOKEN` | auth do portal **e** do MCP HTTP público |
+| `PORTAL_TOKEN` | auth do portal + fallback OAuth login / static Bearer |
 
 ## Teste sem cliente
 

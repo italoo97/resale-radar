@@ -9,7 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import config
 from app.api.routes import deals, health, products, stats, webhook
-from app.mcp.http_app import build_mcp_http_app, mcp_http_enabled
+from app.mcp.http_app import build_mcp_http_app, mcp_http_enabled, oauth_root_routes
+from app.mcp.oauth_provider import oauth_login_secret
 from app.mcp.server import mcp
 
 log = logging.getLogger(__name__)
@@ -39,6 +40,10 @@ app.include_router(stats.router)
 app.include_router(webhook.router)
 
 if mcp_http_enabled():
+    for route in oauth_root_routes():
+        app.router.routes.append(route)
     app.mount("/mcp", build_mcp_http_app())
-    if not (config.PORTAL_TOKEN or "").strip():
-        log.warning("MCP /mcp mounted but PORTAL_TOKEN empty — requests get 503")
+    if not oauth_login_secret():
+        log.warning(
+            "MCP /mcp mounted but MCP_OAUTH_PASSWORD/PORTAL_TOKEN empty — OAuth login returns 503"
+        )
