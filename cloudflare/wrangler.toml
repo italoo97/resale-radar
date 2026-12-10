@@ -1,5 +1,9 @@
-# Scaffold Cloudflare — smoke sem lógica de negócio.
-# Substitua database_id / account após `wrangler d1 create ofertas-ops` e `wrangler r2 bucket create ofertas-backups`.
+# Worker ofertas — API read-only (Supabase) + ops D1/R2/DO.
+# Secrets (não commitar): PORTAL_TOKEN, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+#   npx wrangler secret put PORTAL_TOKEN
+#   npx wrangler secret put SUPABASE_URL
+#   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+# Local: copie .dev.vars.example → .dev.vars
 name = "ofertas"
 main = "src/index.ts"
 compatibility_date = "2024-12-01"
@@ -7,7 +11,7 @@ workers_dev = true
 
 [vars]
 SERVICE = "ofertas"
-STAGE = "scaffold"
+STAGE = "api-read"
 
 # Ops leve (kv / locks / deals recentes). NÃO guarda price_history canônico.
 [[d1_databases]]
@@ -16,13 +20,11 @@ database_name = "ofertas-ops"
 database_id = "00000000-0000-0000-0000-000000000001"
 migrations_dir = "migrations"
 
-# Backups / export (job em todo futuro r2-backup).
 [[r2_buckets]]
 binding = "BACKUP"
 bucket_name = "ofertas-backups"
 preview_bucket_name = "ofertas-backups-preview"
 
-# Scheduler / mutex (lógica em todo futuro do-scheduler).
 [[durable_objects.bindings]]
 name = "SCHEDULER"
 class_name = "CycleScheduler"

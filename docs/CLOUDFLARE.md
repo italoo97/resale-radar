@@ -1,59 +1,79 @@
-# Cloudflare — scaffold (Worker + D1 + R2 + DO)
-
-Scaffold **sem lógica de negócio**. API read-only, sync, MCP HTTP e scheduler real são todos futuros do plano.
+# Cloudflare — Worker + D1 + R2 + DO + API read-only
 
 ## Layout
 
 ```
 cloudflare/
-  wrangler.toml          # Worker + bindings D1 / R2 / DO
+  wrangler.toml
   package.json
-  src/index.ts           # hello + /smoke/*
-  src/scheduler.ts       # Durable Object stub CycleScheduler
+  .dev.vars.example
+  src/
+    index.ts              # entry
+    router.ts             # roteamento
+    auth.ts               # X-Token
+    env.ts / http.ts
+    supabase/client.ts    # PostgREST
+    routes/               # health, deals, products, history, stats
+    scheduler.ts          # DO stub
   migrations/0001_init.sql
 ```
 
-## Bindings
+## API read-only (Supabase)
 
-| Binding | Tipo | Nome recurso | Papel |
+Lê o canônico via **PostgREST** (`SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`).  
+Não usa `DATABASE_URL` do Python (pooler) — secrets só em Wrangler / `.dev.vars`.
+
+| Método | Path | Auth | Fonte |
 |---|---|---|---|
-| `DB` | D1 | `ofertas-ops` | kv, cycle_locks, deals_recent |
-| `BACKUP` | R2 | `ofertas-backups` | backups futuros |
-| `SCHEDULER` | DO | `CycleScheduler` | mutex/cron futuro |
+| GET | `/health` | não | status + bindings |
+| GET | `/api/deals` | `X-Token` | `deals` (+ listing/variation/class) |
+| GET | `/api/products` | `X-Token` | `listings` |
+| GET | `/api/products/:id/history` | `X-Token` | `price_history` |
+| GET | `/api/stats` | `X-Token` | contagens |
 
-`database_id` em `wrangler.toml` é placeholder. Troque após criar o D1 na conta.
+Espelha a API FastAPI local (`app/api/routes/*`) para o portal apontar ao Worker.
 
-## Schema D1 (`migrations/0001_init.sql`)
+### Auth
 
-- `kv` — chave/valor ops (tokens curtos, flags)
-- `cycle_locks` — lock de ciclo (complementa o DO)
-- `deals_recent` — índice curto de alertas (não substitui Supabase)
+Header `X-Token` ou query `?token=` — mesmo contrato de `PORTAL_TOKEN` do Python.  
+Sem `PORTAL_TOKEN` configurado, a API fica aberta (só para dev local).
 
-Histórico canônico: [SUPABASE.md](SUPABASE.md).
+### Secrets
 
-## Smoke local (sem deploy)
+```bash
+cp .dev.vars.example .dev.vars   # local
+npx wrangler secret put PORTAL_TOKEN
+npx wrangler secret put SUPABASE_URL
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+```
+
+`SUPABASE_URL` = `https://<project-ref>.supabase.co` (Settings → API).  
+Service role: uso pessoal / free-tier; não exponha no front.
+
+## Bindings ops
+
+| Binding | Tipo | Papel |
+|---|---|---|
+| `DB` | D1 `ofertas-ops` | kv / locks / deals_recent |
+| `BACKUP` | R2 | backups futuros |
+| `SCHEDULER` | DO `CycleScheduler` | mutex/cron futuro |
+
+## Smoke
 
 ```bash
 cd cloudflare
 npm install
-npm run smoke          # migrations --local + deploy --dry-run
-npm run d1:local       # só aplica SQL no D1 local
-npx wrangler dev       # /health, /smoke/d1, /smoke/do, /smoke/r2
+npm run smoke                 # D1 local + deploy --dry-run
+node --test test/auth.test.mjs
+npx wrangler dev              # /health, /api/* com .dev.vars
 ```
 
-## Primeira vez na conta Cloudflare
+## Portal
 
-```bash
-npx wrangler login
-npx wrangler d1 create ofertas-ops          # cole o database_id no wrangler.toml
-npx wrangler r2 bucket create ofertas-backups
-npx wrangler d1 migrations apply ofertas-ops --remote
-npx wrangler deploy
-```
+No campo URL da API do `portal/`, use a URL do Worker (`*.workers.dev` ou custom) e o mesmo `PORTAL_TOKEN`.
 
-## Fora de escopo (agora)
+## Fora de escopo (todos seguintes)
 
-- API de catálogo / deals (`worker-api-read`)
-- Sync runner → Supabase (`sync-sqlite-supabase`)
 - Cron + webhook do runner (`do-scheduler`)
 - Telegram / MCP no Worker
+- Sync runner → Supabase (já no Python: `app/sync`)

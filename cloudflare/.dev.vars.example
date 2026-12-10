@@ -1,0 +1,4 @@
+# Copie para .dev.vars (gitignored). Nunca commite valores reais.
+PORTAL_TOKEN=troque-por-uma-senha-longa
+SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=
