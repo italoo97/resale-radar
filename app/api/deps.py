@@ -10,8 +10,11 @@ from app import config, database as db
 
 
 def auth(x_token: str | None = Header(default=None), token: str | None = Query(default=None)):
+    expected = (config.PORTAL_TOKEN or "").strip()
+    if not expected:
+        raise HTTPException(503, "PORTAL_TOKEN não configurado")
     given = (x_token or token or "").encode()
-    if config.PORTAL_TOKEN and not secrets.compare_digest(given, config.PORTAL_TOKEN.encode()):
+    if not secrets.compare_digest(given, expected.encode()):
         raise HTTPException(401, "token inválido")
 
 

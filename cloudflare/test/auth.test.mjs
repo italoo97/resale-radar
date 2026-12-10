@@ -5,7 +5,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-// Espelha a lógica de timingSafeEqual / requireToken sem bundler TS.
 function timingSafeEqual(a, b) {
   const enc = new TextEncoder();
   const ba = enc.encode(a);
@@ -18,7 +17,7 @@ function timingSafeEqual(a, b) {
 
 function requireToken(request, env) {
   const expected = (env.PORTAL_TOKEN || "").trim();
-  if (!expected) return null;
+  if (!expected) return { status: 503 };
   const header = request.headers.get("X-Token") || "";
   const query = new URL(request.url).searchParams.get("token") || "";
   const given = header || query;
@@ -28,10 +27,16 @@ function requireToken(request, env) {
   return null;
 }
 
+function requireBackupSecret(env) {
+  const secret = (env.RUNNER_WEBHOOK_SECRET || "").trim();
+  if (!secret) return { status: 503 };
+  return null;
+}
+
 describe("X-Token auth", () => {
-  it("abre quando PORTAL_TOKEN vazio", () => {
+  it("503 quando PORTAL_TOKEN vazio", () => {
     const req = new Request("https://x/api/deals");
-    assert.equal(requireToken(req, {}), null);
+    assert.equal(requireToken(req, {}).status, 503);
   });
 
   it("aceita header X-Token", () => {
@@ -39,7 +44,7 @@ describe("X-Token auth", () => {
     assert.equal(requireToken(req, { PORTAL_TOKEN: "s3" }), null);
   });
 
-  it("aceita ?token=", () => {
+  it("aceita ?token= (removido no item 3)", () => {
     const req = new Request("https://x/api/deals?token=s3");
     assert.equal(requireToken(req, { PORTAL_TOKEN: "s3" }), null);
   });
@@ -47,5 +52,11 @@ describe("X-Token auth", () => {
   it("rejeita token errado", () => {
     const req = new Request("https://x/api/deals", { headers: { "X-Token": "nope" } });
     assert.equal(requireToken(req, { PORTAL_TOKEN: "s3" }).status, 401);
+  });
+});
+
+describe("backup retain auth", () => {
+  it("503 quando RUNNER_WEBHOOK_SECRET vazio", () => {
+    assert.equal(requireBackupSecret({}).status, 503);
   });
 });

@@ -31,25 +31,6 @@ export async function route(request: Request, env: Env): Promise<Response> {
     return handleBackupRetain(request, env);
   }
 
-  // Smoke bindings — sem auth
-  if (request.method === "GET" && path === "/smoke/d1") {
-    const row = await env.DB.prepare(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='kv'",
-    ).first<{ name: string }>();
-    return json({ ok: true, kv_table: row?.name === "kv" });
-  }
-  if (request.method === "GET" && path === "/smoke/do") {
-    const id = env.SCHEDULER.idFromName("smoke");
-    return env.SCHEDULER.get(id).fetch("https://do/status");
-  }
-  if (request.method === "GET" && path === "/smoke/r2") {
-    const key = "smoke/hello.txt";
-    await env.BACKUP.put(key, "ofertas-scaffold");
-    const obj = await env.BACKUP.get(key);
-    const text = obj ? await obj.text() : null;
-    return json({ ok: true, key, bytes: text?.length ?? 0 });
-  }
-
   if (request.method !== "GET" && request.method !== "POST") {
     return json({ ok: false, error: "method_not_allowed" }, 405);
   }

@@ -54,10 +54,13 @@ Cron `0 * * * *` → DO `CycleScheduler` (mutex) → webhook `POST /internal/run
 
 `/health`, `/api/deals|products|stats`, `/api/products/:id/history` — ver rotas; auth `X-Token`.
 
-## Smoke
+## Smoke / health
+
+Rotas `/smoke/*` foram removidas (R2 write sem auth). Use `/health` e os testes locais:
 
 ```bash
-cd cloudflare && npm run smoke
+curl -s https://ofertas.italoo97.workers.dev/health
+cd cloudflare && npm test
 ```
 
 ## MCP (Grok + Claude)
