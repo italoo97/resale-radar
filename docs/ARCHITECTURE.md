@@ -97,7 +97,7 @@ Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e par
 | `app/marketplaces/` | um arquivo por canal, todos com `enabled()` e `search()` | sim |
 | `app/engines.py` | orquestra Motor 1 → Motor 2 → alerta | via módulos |
 | `app/notifier.py` | Telegram | sim |
-| `app/db.py` | schema e queries SQLite | não |
+| `app/db.py` + `app/models.py` | SQLAlchemy ORM + Alembic (`DATABASE_URL`) | não |
 | `app/api.py` | API somente leitura + portal | não |
 | `app/cli.py` | ponto de entrada (`worker`, `hunt-once`, `ml-auth`, testes manuais) | — |
 

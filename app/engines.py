@@ -74,7 +74,7 @@ def process_candidate(conn, listing_id: int, buy_price: float, reason: str,
     # Sem marketplace configurado, a própria queda já vale alerta (Motor 1 sozinho).
     # Em ambos os casos, só repete se o preço cair mais dentro de REALERT_HOURS.
     prev = db.recent_deal(conn, listing_id, config.REALERT_HOURS)
-    fresh = prev is None or buy_price < prev["buy_price"]
+    fresh = prev is None or buy_price < prev.buy_price
     should_alert = fresh and (good or not markets)
 
     db.insert_deal(

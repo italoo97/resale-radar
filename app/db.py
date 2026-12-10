@@ -1,10 +1,28 @@
-"""Camada de banco. Catálogo: product_class → variation → listing → price_history."""
-import sqlite3
+"""Sessão SQLAlchemy + helpers do catálogo. Engine via DATABASE_URL (SQLite hoje)."""
+from __future__ import annotations
+
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from sqlalchemy import create_engine, event, func, inspect, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
 from . import config
+from .models import (
+    Base,
+    Deal,
+    Kv,
+    Listing,
+    PriceHistory,
+    ProductClass,
+    Variation,
+)
+
+_engine: Engine | None = None
+_SessionLocal: sessionmaker[Session] | None = None
+
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -14,340 +32,346 @@ def ago(hours: float = 0, days: float = 0) -> str:
     return (datetime.now(timezone.utc) - timedelta(hours=hours, days=days)).isoformat(timespec="seconds")
 
 
+def database_url(path: str | None = None) -> str:
+    """URL SQLAlchemy. Prefere DATABASE_URL; senão sqlite em DB_PATH."""
+    if not path and config.DATABASE_URL:
+        return config.DATABASE_URL
+    db_path = Path(path or config.DB_PATH)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    # Absolute path → quatro barras no sqlite URL
+    return f"sqlite:///{db_path.resolve()}"
+
+
+def get_engine(url: str | None = None, *, reset: bool = False) -> Engine:
+    global _engine, _SessionLocal
+    if reset:
+        if _engine is not None:
+            _engine.dispose()
+        _engine = None
+        _SessionLocal = None
+    if _engine is None:
+        u = url or database_url()
+        connect_args = {"check_same_thread": False} if u.startswith("sqlite") else {}
+        _engine = create_engine(u, future=True, connect_args=connect_args)
+        if u.startswith("sqlite"):
+            @event.listens_for(_engine, "connect")
+            def _fk(dbapi_conn, _connection_record):  # noqa: ANN001
+                dbapi_conn.execute("PRAGMA foreign_keys=ON")
+        _SessionLocal = sessionmaker(bind=_engine, autoflush=False, autocommit=False, future=True)
+    return _engine
+
+
+def SessionLocal() -> Session:
+    get_engine()
+    assert _SessionLocal is not None
+    return _SessionLocal()
+
+
 @contextmanager
 def connect(path: str | None = None):
-    path = path or config.DB_PATH
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA journal_mode=WAL")
+    """Context manager de Session (nome legado `connect`)."""
+    if path:
+        get_engine(database_url(path), reset=True)
+    else:
+        get_engine()
+    session = SessionLocal()
     try:
-        yield conn
-        conn.commit()
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
     finally:
-        conn.close()
+        session.close()
 
 
-def _table_exists(conn, name: str) -> bool:
-    return conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+def _alembic_cfg(url: str | None = None):
+    from alembic.config import Config
+
+    root = Path(__file__).resolve().parent.parent
+    cfg = Config(str(root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(root / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", url or database_url())
+    return cfg
 
 
-def _columns(conn, table: str) -> set[str]:
-    if not _table_exists(conn, table):
-        return set()
-    return {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+def upgrade_to_head(url: str | None = None) -> None:
+    """Aplica migrations Alembic até head (baseline do catálogo)."""
+    from alembic import command
+
+    engine = get_engine(url)
+    insp = inspect(engine)
+    tables = set(insp.get_table_names())
+    cfg = _alembic_cfg(str(engine.url))
+    if "alembic_version" not in tables and "product_classes" in tables:
+        # Schema já existia (create manual) — só marca baseline.
+        command.stamp(cfg, "head")
+    else:
+        command.upgrade(cfg, "head")
 
 
-def _ensure_catalog_price_and_deals(conn) -> None:
-    """Se price_history/deals ainda forem o schema flat (product_id), renomeia e recria."""
-    hist_cols = _columns(conn, "price_history")
-    if hist_cols and "listing_id" not in hist_cols and "product_id" in hist_cols:
-        conn.execute("ALTER TABLE price_history RENAME TO price_history_legacy")
-        conn.execute(
-            """CREATE TABLE price_history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                listing_id INTEGER NOT NULL REFERENCES listings(id),
-                price REAL NOT NULL,
-                seen_at TEXT NOT NULL
-            )"""
-        )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS ix_hist_listing ON price_history(listing_id, seen_at)"
-        )
-
-    deal_cols = _columns(conn, "deals")
-    if deal_cols and "listing_id" not in deal_cols and "product_id" in deal_cols:
-        conn.execute("ALTER TABLE deals RENAME TO deals_legacy")
-        conn.execute(
-            """CREATE TABLE deals (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                listing_id INTEGER NOT NULL REFERENCES listings(id),
-                variation_id INTEGER REFERENCES variations(id),
-                buy_price REAL NOT NULL,
-                best_channel TEXT,
-                market_price REAL,
-                profit REAL,
-                margin REAL,
-                details TEXT,
-                alerted INTEGER DEFAULT 0,
-                created_at TEXT NOT NULL
-            )"""
-        )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS ix_deals_listing ON deals(listing_id, created_at)"
-        )
-
-
-def _migrate_legacy_products(conn) -> int:
-    """Converte tabela flat `products` para class → variation → listing + histórico/deals."""
-    if not _table_exists(conn, "products"):
+def _migrate_legacy_products(session: Session) -> int:
+    """Copia tabela flat `products` (MVP antigo) para o catálogo, se ainda houver."""
+    bind = session.get_bind()
+    insp = inspect(bind)
+    if "products" not in insp.get_table_names():
         return 0
-    if kv_get(conn, "schema_catalog_v2") == "1":
+    if kv_get(session, "schema_catalog_v2") == "1":
         return 0
 
-    _ensure_catalog_price_and_deals(conn)
-
-    rows = conn.execute("SELECT * FROM products").fetchall()
+    rows = session.execute(text("SELECT * FROM products")).mappings().all()
     ts = now()
     prod_to_listing: dict[int, int] = {}
 
     for p in rows:
-        # Reuse listing if URL already migrated
-        existing = conn.execute("SELECT id, variation_id FROM listings WHERE url=?", (p["url"],)).fetchone()
+        existing = session.scalar(select(Listing).where(Listing.url == p["url"]))
         if existing:
-            prod_to_listing[p["id"]] = existing["id"]
+            prod_to_listing[p["id"]] = existing.id
             continue
-        cur = conn.execute(
-            "INSERT INTO product_classes(name, created_at, updated_at) VALUES(?,?,?)",
-            (p["title"], p["created_at"] or ts, p["updated_at"] or ts),
+        pc = ProductClass(name=p["title"], created_at=p["created_at"] or ts, updated_at=p["updated_at"] or ts)
+        session.add(pc)
+        session.flush()
+        var = Variation(
+            class_id=pc.id, name="default", gtin=p["gtin"],
+            created_at=p["created_at"] or ts, updated_at=p["updated_at"] or ts,
         )
-        class_id = cur.lastrowid
-        cur = conn.execute(
-            """INSERT INTO variations(class_id, name, gtin, created_at, updated_at)
-               VALUES(?,?,?,?,?)""",
-            (class_id, "default", p["gtin"], p["created_at"] or ts, p["updated_at"] or ts),
+        session.add(var)
+        session.flush()
+        listing = Listing(
+            variation_id=var.id, site=p["site"], url=p["url"], title=p["title"],
+            image=p["image"], target_price=p["target_price"], last_price=p["last_price"],
+            enabled=1, created_at=p["created_at"] or ts, updated_at=p["updated_at"] or ts,
         )
-        variation_id = cur.lastrowid
-        cur = conn.execute(
-            """INSERT INTO listings(variation_id, site, url, title, image, target_price,
-               last_price, enabled, created_at, updated_at)
-               VALUES(?,?,?,?,?,?,?,1,?,?)""",
-            (variation_id, p["site"], p["url"], p["title"], p["image"],
-             p["target_price"], p["last_price"], p["created_at"] or ts, p["updated_at"] or ts),
-        )
-        prod_to_listing[p["id"]] = cur.lastrowid
+        session.add(listing)
+        session.flush()
+        prod_to_listing[p["id"]] = listing.id
 
-    if _table_exists(conn, "price_history_legacy"):
-        for h in conn.execute("SELECT product_id, price, seen_at FROM price_history_legacy").fetchall():
+    tables = set(insp.get_table_names())
+    if "price_history_legacy" in tables:
+        for h in session.execute(
+            text("SELECT product_id, price, seen_at FROM price_history_legacy")
+        ).mappings():
             lid = prod_to_listing.get(h["product_id"])
             if lid:
-                conn.execute(
-                    "INSERT INTO price_history(listing_id, price, seen_at) VALUES(?,?,?)",
-                    (lid, h["price"], h["seen_at"]),
-                )
-        conn.execute("DROP TABLE price_history_legacy")
+                session.add(PriceHistory(listing_id=lid, price=h["price"], seen_at=h["seen_at"]))
+        session.execute(text("DROP TABLE price_history_legacy"))
 
-    if _table_exists(conn, "deals_legacy"):
-        for d in conn.execute("SELECT * FROM deals_legacy").fetchall():
+    if "deals_legacy" in tables:
+        for d in session.execute(text("SELECT * FROM deals_legacy")).mappings():
             lid = prod_to_listing.get(d["product_id"])
             if not lid:
                 continue
-            var = conn.execute("SELECT variation_id FROM listings WHERE id=?", (lid,)).fetchone()
-            conn.execute(
-                """INSERT INTO deals(listing_id, variation_id, buy_price, best_channel,
-                   market_price, profit, margin, details, alerted, created_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                (lid, var["variation_id"] if var else None, d["buy_price"], d["best_channel"],
-                 d["market_price"], d["profit"], d["margin"], d["details"], d["alerted"],
-                 d["created_at"]),
-            )
-        conn.execute("DROP TABLE deals_legacy")
+            listing = session.get(Listing, lid)
+            session.add(Deal(
+                listing_id=lid,
+                variation_id=listing.variation_id if listing else None,
+                buy_price=d["buy_price"],
+                best_channel=d["best_channel"],
+                market_price=d["market_price"],
+                profit=d["profit"],
+                margin=d["margin"],
+                details=d["details"],
+                alerted=d["alerted"],
+                created_at=d["created_at"],
+            ))
+        session.execute(text("DROP TABLE deals_legacy"))
 
-    kv_set(conn, "schema_catalog_v2", "1")
+    # Histórico legado ainda em price_history com product_id? (DB pré-catalog)
+    hist_cols = {c["name"] for c in insp.get_columns("price_history")} if "price_history" in tables else set()
+    if "product_id" in hist_cols and "listing_id" not in hist_cols:
+        # Não deve ocorrer após Alembic; ignorado — baseline já é listing_id.
+        pass
+
+    kv_set(session, "schema_catalog_v2", "1")
+    session.flush()
     return len(prod_to_listing)
 
 
-def init(conn) -> None:
-    # Tabelas de catálogo primeiro (listings referenciadas por history/deals).
-    conn.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS product_classes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS variations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            class_id INTEGER NOT NULL REFERENCES product_classes(id),
-            name TEXT NOT NULL,
-            gtin TEXT,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            UNIQUE(class_id, name)
-        );
-        CREATE INDEX IF NOT EXISTS ix_var_class ON variations(class_id);
-        CREATE TABLE IF NOT EXISTS listings (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            variation_id INTEGER NOT NULL REFERENCES variations(id),
-            site TEXT NOT NULL,
-            url TEXT NOT NULL UNIQUE,
-            title TEXT NOT NULL,
-            image TEXT,
-            target_price REAL,
-            last_price REAL,
-            enabled INTEGER NOT NULL DEFAULT 1,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS ix_list_var ON listings(variation_id);
-        CREATE INDEX IF NOT EXISTS ix_list_enabled ON listings(enabled);
-        CREATE TABLE IF NOT EXISTS kv (
-            key TEXT PRIMARY KEY,
-            value TEXT
-        );
-        """
-    )
-    # Se já existir history/deals legado, sobe para listing_id antes do CREATE IF NOT EXISTS inútil.
-    _ensure_catalog_price_and_deals(conn)
-    conn.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS price_history (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            listing_id INTEGER NOT NULL REFERENCES listings(id),
-            price REAL NOT NULL,
-            seen_at TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS ix_hist_listing ON price_history(listing_id, seen_at);
-        CREATE TABLE IF NOT EXISTS deals (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            listing_id INTEGER NOT NULL REFERENCES listings(id),
-            variation_id INTEGER REFERENCES variations(id),
-            buy_price REAL NOT NULL,
-            best_channel TEXT,
-            market_price REAL,
-            profit REAL,
-            margin REAL,
-            details TEXT,
-            alerted INTEGER DEFAULT 0,
-            created_at TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS ix_deals_listing ON deals(listing_id, created_at);
-        """
-    )
-    _migrate_legacy_products(conn)
+def init(session: Session | None = None) -> None:
+    """Garante schema via Alembic + migração de dados legados."""
+    upgrade_to_head()
+    own = session is None
+    if own:
+        session = SessionLocal()
+    assert session is not None
+    try:
+        _migrate_legacy_products(session)
+        if own:
+            session.commit()
+    except Exception:
+        if own:
+            session.rollback()
+        raise
+    finally:
+        if own:
+            session.close()
 
 
 # ---------- catálogo ----------
 
-def create_product_class(conn, name: str) -> int:
+def create_product_class(session: Session, name: str) -> int:
     ts = now()
-    cur = conn.execute(
-        "INSERT INTO product_classes(name, created_at, updated_at) VALUES(?,?,?)",
-        (name, ts, ts),
-    )
-    return cur.lastrowid
+    obj = ProductClass(name=name, created_at=ts, updated_at=ts)
+    session.add(obj)
+    session.flush()
+    return obj.id
 
 
-def create_variation(conn, class_id: int, name: str, gtin: str | None = None) -> int:
+def create_variation(session: Session, class_id: int, name: str, gtin: str | None = None) -> int:
     ts = now()
-    cur = conn.execute(
-        """INSERT INTO variations(class_id, name, gtin, created_at, updated_at)
-           VALUES(?,?,?,?,?)""",
-        (class_id, name, gtin, ts, ts),
-    )
-    return cur.lastrowid
+    obj = Variation(class_id=class_id, name=name, gtin=gtin, created_at=ts, updated_at=ts)
+    session.add(obj)
+    session.flush()
+    return obj.id
 
 
-def create_listing(conn, variation_id: int, site: str, url: str, title: str,
+def create_listing(session: Session, variation_id: int, site: str, url: str, title: str,
                    image: str | None = None, target_price: float | None = None,
                    enabled: bool = True) -> int:
     ts = now()
-    cur = conn.execute(
-        """INSERT INTO listings(variation_id, site, url, title, image, target_price,
-           last_price, enabled, created_at, updated_at)
-           VALUES(?,?,?,?,?,?,NULL,?,?,?)""",
-        (variation_id, site, url, title, image, target_price, 1 if enabled else 0, ts, ts),
+    obj = Listing(
+        variation_id=variation_id, site=site, url=url, title=title, image=image,
+        target_price=target_price, last_price=None, enabled=1 if enabled else 0,
+        created_at=ts, updated_at=ts,
     )
-    return cur.lastrowid
+    session.add(obj)
+    session.flush()
+    return obj.id
 
 
-def get_listing_by_url(conn, url: str):
-    return conn.execute("SELECT * FROM listings WHERE url=?", (url,)).fetchone()
+def get_listing_by_url(session: Session, url: str) -> Listing | None:
+    return session.scalar(select(Listing).where(Listing.url == url))
 
 
-def listing_context(conn, listing_id: int):
-    """Listing + variation + class (para Motor 2 / Telegram)."""
-    return conn.execute(
-        """SELECT l.id, l.variation_id, l.site, l.url, l.title, l.image, l.target_price,
-                  l.last_price, l.enabled, v.name AS variation_name, v.gtin,
-                  c.name AS class_name, c.id AS class_id
-           FROM listings l
-           JOIN variations v ON v.id=l.variation_id
-           JOIN product_classes c ON c.id=v.class_id
-           WHERE l.id=?""",
-        (listing_id,),
-    ).fetchone()
+def listing_context(session: Session, listing_id: int) -> dict | None:
+    """Listing + variation + class como dict (Motor 2 / Telegram)."""
+    listing = session.get(Listing, listing_id)
+    if not listing:
+        return None
+    var = listing.variation
+    cls = var.product_class
+    return {
+        "id": listing.id,
+        "variation_id": listing.variation_id,
+        "site": listing.site,
+        "url": listing.url,
+        "title": listing.title,
+        "image": listing.image,
+        "target_price": listing.target_price,
+        "last_price": listing.last_price,
+        "enabled": listing.enabled,
+        "variation_name": var.name,
+        "gtin": var.gtin,
+        "class_name": cls.name,
+        "class_id": cls.id,
+    }
 
 
-def upsert_scraped_listing(conn, site: str, url: str, title: str, price: float,
+def upsert_scraped_listing(session: Session, site: str, url: str, title: str, price: float,
                            gtin: str | None = None, image: str | None = None,
                            target_price: float | None = None) -> int:
-    """Garante class/variation/listing para um scrape (provisório até MCP registrar)."""
     ts = now()
-    row = get_listing_by_url(conn, url)
+    row = get_listing_by_url(session, url)
     if row:
-        lid = row["id"]
-        conn.execute(
-            """UPDATE listings SET title=?, image=COALESCE(?, image),
-               target_price=COALESCE(?, target_price), last_price=?, updated_at=? WHERE id=?""",
-            (title, image, target_price, price, ts, lid),
-        )
-        if gtin:
-            conn.execute(
-                "UPDATE variations SET gtin=COALESCE(gtin, ?), updated_at=? WHERE id=?",
-                (gtin, ts, row["variation_id"]),
-            )
-        return lid
+        row.title = title
+        if image is not None:
+            row.image = image
+        if target_price is not None and row.target_price is None:
+            row.target_price = target_price
+        row.last_price = price
+        row.updated_at = ts
+        if gtin and row.variation.gtin is None:
+            row.variation.gtin = gtin
+            row.variation.updated_at = ts
+        session.flush()
+        return row.id
 
-    class_id = create_product_class(conn, title)
-    variation_id = create_variation(conn, class_id, "default", gtin)
-    lid = create_listing(conn, variation_id, site, url, title, image, target_price, enabled=True)
-    conn.execute("UPDATE listings SET last_price=?, updated_at=? WHERE id=?", (price, ts, lid))
+    class_id = create_product_class(session, title)
+    variation_id = create_variation(session, class_id, "default", gtin)
+    lid = create_listing(session, variation_id, site, url, title, image, target_price, enabled=True)
+    listing = session.get(Listing, lid)
+    assert listing is not None
+    listing.last_price = price
+    listing.updated_at = ts
+    session.flush()
     return lid
 
 
-def upsert_product(conn, site: str, url: str, title: str, price: float,
+def upsert_product(session: Session, site: str, url: str, title: str, price: float,
                    gtin: str | None = None, image: str | None = None,
                    target_price: float | None = None) -> int:
-    """Alias: devolve listing_id (antes product_id)."""
-    return upsert_scraped_listing(conn, site, url, title, price, gtin, image, target_price)
+    return upsert_scraped_listing(session, site, url, title, price, gtin, image, target_price)
 
 
-def history_prices(conn, listing_id: int, days: int) -> list[float]:
-    rows = conn.execute(
-        "SELECT price FROM price_history WHERE listing_id=? AND seen_at>=? ORDER BY seen_at",
-        (listing_id, ago(days=days)),
-    ).fetchall()
-    return [r["price"] for r in rows]
+def history_prices(session: Session, listing_id: int, days: int) -> list[float]:
+    rows = session.scalars(
+        select(PriceHistory.price)
+        .where(PriceHistory.listing_id == listing_id, PriceHistory.seen_at >= ago(days=days))
+        .order_by(PriceHistory.seen_at)
+    ).all()
+    return list(rows)
 
 
-def add_price(conn, listing_id: int, price: float) -> None:
-    conn.execute(
-        "INSERT INTO price_history(listing_id, price, seen_at) VALUES(?,?,?)",
-        (listing_id, price, now()),
+def add_price(session: Session, listing_id: int, price: float) -> None:
+    session.add(PriceHistory(listing_id=listing_id, price=price, seen_at=now()))
+    session.flush()
+
+
+def recent_deal(session: Session, listing_id: int, hours: int) -> Deal | None:
+    return session.scalar(
+        select(Deal)
+        .where(
+            Deal.listing_id == listing_id,
+            Deal.alerted == 1,
+            Deal.created_at >= ago(hours=hours),
+        )
+        .order_by(Deal.created_at.desc())
+        .limit(1)
     )
 
 
-def recent_deal(conn, listing_id: int, hours: int):
-    return conn.execute(
-        """SELECT * FROM deals WHERE listing_id=? AND alerted=1 AND created_at>=?
-           ORDER BY created_at DESC LIMIT 1""",
-        (listing_id, ago(hours=hours)),
-    ).fetchone()
-
-
-def insert_deal(conn, listing_id: int, variation_id: int | None, buy_price: float,
+def insert_deal(session: Session, listing_id: int, variation_id: int | None, buy_price: float,
                 best_channel, market_price, profit, margin, details: str, alerted: int) -> None:
-    conn.execute(
-        """INSERT INTO deals(listing_id, variation_id, buy_price, best_channel, market_price,
-           profit, margin, details, alerted, created_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?)""",
-        (listing_id, variation_id, buy_price, best_channel, market_price, profit, margin,
-         details, alerted, now()),
-    )
+    session.add(Deal(
+        listing_id=listing_id,
+        variation_id=variation_id,
+        buy_price=buy_price,
+        best_channel=best_channel,
+        market_price=market_price,
+        profit=profit,
+        margin=margin,
+        details=details,
+        alerted=alerted,
+        created_at=now(),
+    ))
+    session.flush()
 
 
-def kv_get(conn, key: str) -> str | None:
-    r = conn.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
-    return r["value"] if r else None
+def kv_get(session: Session, key: str) -> str | None:
+    row = session.get(Kv, key)
+    return row.value if row else None
 
 
-def kv_set(conn, key: str, value: str) -> None:
-    conn.execute(
-        "INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        (key, value),
-    )
+def kv_set(session: Session, key: str, value: str) -> None:
+    row = session.get(Kv, key)
+    if row:
+        row.value = value
+    else:
+        session.add(Kv(key=key, value=value))
+    session.flush()
+
+
+def count_table(session: Session, model) -> int:
+    return int(session.scalar(select(func.count()).select_from(model)) or 0)
+
+
+# Re-export models for convenience
+__all__ = [
+    "Base", "ProductClass", "Variation", "Listing", "PriceHistory", "Deal", "Kv",
+    "connect", "init", "upgrade_to_head", "database_url", "get_engine", "SessionLocal",
+    "now", "ago",
+    "create_product_class", "create_variation", "create_listing",
+    "get_listing_by_url", "listing_context", "upsert_scraped_listing", "upsert_product",
+    "history_prices", "add_price", "recent_deal", "insert_deal", "kv_get", "kv_set",
+    "count_table",
+]
