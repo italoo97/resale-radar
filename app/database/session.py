@@ -204,31 +204,16 @@ def upgrade_remote_to_head() -> None:
 
 
 def init(session: Session | None = None) -> None:
-    """Garante schema local via Alembic + migração de dados legados.
+    """Garante schema local via Alembic.
 
     Memoiza por URL do engine: chamadas seguintes na mesma URL são no-op.
     `get_engine(reset=True)` limpa a memória (testes com DB temporário).
     """
-    from app.database.migrate import migrate_legacy_products
-
     url = str(get_engine().url)
     if url in _inited_urls:
         return
 
     upgrade_to_head()
-    own = session is None
-    if own:
-        session = SessionLocal()
-    assert session is not None
-    try:
-        migrate_legacy_products(session)
-        if own:
-            session.commit()
-        _inited_urls.add(url)
-    except Exception:
-        if own:
-            session.rollback()
-        raise
-    finally:
-        if own:
-            session.close()
+    _inited_urls.add(url)
+    # session arg kept for call-site compatibility; schema is engine-wide
+    _ = session

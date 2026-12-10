@@ -131,12 +131,6 @@ def upsert_scraped_listing(session: Session, site: str, url: str, title: str, pr
     return lid
 
 
-def upsert_product(session: Session, site: str, url: str, title: str, price: float,
-                   gtin: str | None = None, image: str | None = None,
-                   target_price: float | None = None) -> int:
-    return upsert_scraped_listing(session, site, url, title, price, gtin, image, target_price)
-
-
 def history_prices(session: Session, listing_id: int, days: int) -> list[float]:
     rows = session.scalars(
         select(PriceHistory.price)

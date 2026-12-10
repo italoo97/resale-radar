@@ -79,9 +79,9 @@ def run_hunt_once(*, confirm: bool = False) -> dict:
         )
     if not confirm:
         raise ValueError("passe confirm=true para disparar um ciclo (ação custosa)")
-    from app.scraping import engines
+    from app.scraping import run_cycle
 
-    summary = engines.run_cycle()
+    summary = run_cycle()
     return {"ok": True, "guarded": True, "summary": summary}
 
 

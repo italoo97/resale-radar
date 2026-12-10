@@ -13,7 +13,7 @@ import sys
 
 from app import config, database as db, notifications as notifier
 from app.backup import run_backup
-from app.scraping import engines
+from app.scraping import run_cycle
 from app.sync import sync_to_supabase
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -63,7 +63,7 @@ def main() -> None:
     if cmd == "worker":
         worker()
     elif cmd == "hunt-once":
-        print(engines.run_cycle())
+        print(run_cycle())
     elif cmd == "sync-supabase":
         print(sync_to_supabase())
     elif cmd == "backup-r2":

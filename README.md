@@ -13,7 +13,7 @@ app/
   cli.py              python -m app.cli …
   config/             settings (.env)
   core/               pricing, matching
-  database/           session, repository, migrate, models
+  database/           session, repository, models
   scraping/           listings, browser, jsonld, hunt, compare, cycle
   marketplaces/       ML, Shopee
   notifications/      telegram

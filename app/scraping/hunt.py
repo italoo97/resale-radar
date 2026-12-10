@@ -25,7 +25,7 @@ def hunt(conn, items: list[Scraped]) -> list[tuple[int, float, str]]:
                 target = ctx["target_price"] if ctx else None
         else:
             # Fallback (testes / legado): cria catálogo a partir da URL raspada.
-            lid = db.upsert_product(
+            lid = db.upsert_scraped_listing(
                 conn, it.site, it.url, it.title, it.price, it.gtin, it.image, it.target_price,
             )
             target = it.target_price

@@ -6,10 +6,10 @@ import pytest
 from app import config, database as db
 from app.mcp.server import mcp
 from app.mcp.service import (
-    list_catalog_impl,
-    register_listing_impl,
-    register_product_class_impl,
-    register_variation_impl,
+    list_catalog,
+    register_listing,
+    register_product_class,
+    register_variation,
 )
 
 
@@ -29,35 +29,35 @@ def _isolated_db(tmp_path):
 
 
 def test_register_and_list_catalog():
-    c = register_product_class_impl("PlayStation 5")
+    c = register_product_class("PlayStation 5")
     assert c["id"] and c["name"] == "PlayStation 5"
-    v = register_variation_impl(c["id"], "1TB", gtin="789")
+    v = register_variation(c["id"], "1TB", gtin="789")
     assert v["class_id"] == c["id"] and v["name"] == "1TB"
-    l = register_listing_impl(
+    l = register_listing(
         v["id"], "amazon", "https://amazon.example/ps5-1tb", "PS5 1TB Amazon",
         target_price=4000.0,
     )
     assert l["url"].endswith("ps5-1tb") and l["variation_id"] == v["id"]
 
-    tree = list_catalog_impl()
+    tree = list_catalog()
     assert tree["count_classes"] == 1
     assert tree["classes"][0]["variations"][0]["listings"][0]["site"] == "amazon"
 
-    filtered = list_catalog_impl(class_id=c["id"])
+    filtered = list_catalog(class_id=c["id"])
     assert filtered["count_classes"] == 1
-    assert list_catalog_impl(class_id=99999)["count_classes"] == 0
+    assert list_catalog(class_id=99999)["count_classes"] == 0
 
 
 def test_register_rejects_bad_input():
     with pytest.raises(ValueError):
-        register_product_class_impl("  ")
+        register_product_class("  ")
     with pytest.raises(ValueError):
-        register_variation_impl(999, "x")
-    c = register_product_class_impl("X")
-    v = register_variation_impl(c["id"], "default")
-    register_listing_impl(v["id"], "loja", "https://loja/a", "A")
+        register_variation(999, "x")
+    c = register_product_class("X")
+    v = register_variation(c["id"], "default")
+    register_listing(v["id"], "loja", "https://loja/a", "A")
     with pytest.raises(ValueError, match="já existe"):
-        register_listing_impl(v["id"], "loja", "https://loja/a", "A de novo")
+        register_listing(v["id"], "loja", "https://loja/a", "A de novo")
 
 
 def test_mcp_tools_registered():
@@ -78,9 +78,9 @@ def test_mcp_tools_registered():
 def test_ops_deals_history_and_hunt_guard(monkeypatch):
     from app.mcp import ops
 
-    c = register_product_class_impl("Cam")
-    v = register_variation_impl(c["id"], "default")
-    l = register_listing_impl(v["id"], "loja", "https://loja/cam", "Cam X", target_price=10)
+    c = register_product_class("Cam")
+    v = register_variation(c["id"], "default")
+    l = register_listing(v["id"], "loja", "https://loja/cam", "Cam X", target_price=10)
     with db.connect() as session:
         db.add_price(session, l["id"], 9)
         db.insert_deal(session, l["id"], v["id"], 9, None, None, None, None, "{}", 1)
@@ -96,5 +96,5 @@ def test_ops_deals_history_and_hunt_guard(monkeypatch):
     monkeypatch.setattr(config, "MCP_ALLOW_HUNT", True)
     with pytest.raises(ValueError, match="confirm"):
         ops.run_hunt_once(confirm=False)
-    monkeypatch.setattr("app.scraping.engines.run_cycle", lambda: {"scraped": 0})
+    monkeypatch.setattr("app.scraping.run_cycle", lambda: {"scraped": 0})
     assert ops.run_hunt_once(confirm=True)["ok"] is True

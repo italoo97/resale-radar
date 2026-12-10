@@ -117,9 +117,3 @@ def list_catalog(class_id: int | None = None) -> CatalogOut:
             })
         return {"classes": out, "count_classes": len(out)}
 
-
-# Aliases legados usados em testes / docs
-register_product_class_impl = register_product_class
-register_variation_impl = register_variation
-register_listing_impl = register_listing
-list_catalog_impl = list_catalog

@@ -24,7 +24,7 @@ def test_run_cycle_webhook_accepts_202(monkeypatch):
     monkeypatch.setattr("app.api.routes.webhook.config.RUNNER_WEBHOOK_SECRET", secret)
     called: list[int] = []
     monkeypatch.setattr(
-        "app.api.routes.webhook.engines.run_cycle",
+        "app.api.routes.webhook.run_cycle",
         lambda: called.append(1) or {"ok": True},
     )
     # ensure lock free
@@ -45,7 +45,7 @@ def test_run_cycle_webhook_409_when_busy(monkeypatch):
     monkeypatch.setattr("app.api.routes.webhook.config.RUNNER_WEBHOOK_SECRET", secret)
     called: list[int] = []
     monkeypatch.setattr(
-        "app.api.routes.webhook.engines.run_cycle",
+        "app.api.routes.webhook.run_cycle",
         lambda: called.append(1),
     )
     assert webhook_mod._cycle_lock.acquire(blocking=False)

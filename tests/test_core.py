@@ -2,7 +2,7 @@ import os
 import tempfile
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import select
 
 os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "t.db")
 os.environ.pop("DATABASE_URL", None)
@@ -17,7 +17,7 @@ from app.core.matching import same_product, score  # noqa: E402
 from app.core.pricing import evaluate_channel, is_below_normal, parse_brl, worth_it  # noqa: E402
 from app.database.models import Deal, Listing as ListingModel  # noqa: E402
 from app.marketplaces.base import Listing, Marketplace  # noqa: E402
-from app.scraping import engines  # noqa: E402
+from app.scraping import run_cycle  # noqa: E402
 from app.scraping.scraper import Scraped, parse_jsonld_blocks  # noqa: E402
 
 
@@ -79,46 +79,6 @@ def test_catalog_schema_hierarchy():
         assert len(session.scalars(select(ListingModel).where(ListingModel.variation_id == v1)).all()) == 2
 
 
-def test_migrate_legacy_products():
-    path = os.path.join(tempfile.mkdtemp(), "legacy.db")
-    eng = create_engine(f"sqlite:///{path}")
-    with eng.begin() as raw:
-        raw.execute(text(
-            """CREATE TABLE products (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                site TEXT NOT NULL, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
-                gtin TEXT, image TEXT, target_price REAL, last_price REAL,
-                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-            )"""
-        ))
-        raw.execute(text("CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT)"))
-        raw.execute(text(
-            """INSERT INTO products(site,url,title,gtin,image,target_price,last_price,created_at,updated_at)
-               VALUES('loja','https://loja/z','Item Z','123',NULL,100,90,
-                      '2020-01-01T00:00:00+00:00','2020-01-02T00:00:00+00:00')"""
-        ))
-    eng.dispose()
-
-    old_path, old_url = config.DB_PATH, config.DATABASE_URL
-    config.DB_PATH = path
-    config.DATABASE_URL = ""
-    db.get_engine(reset=True)
-    try:
-        with db.connect(path) as session:
-            db.init(session)
-            assert db.kv_get(session, "schema_catalog_v2") == "1"
-            listing = db.get_listing_by_url(session, "https://loja/z")
-            assert listing is not None
-            assert listing.last_price == 90
-            ctx = db.listing_context(session, listing.id)
-            assert ctx["class_name"] == "Item Z" and ctx["variation_name"] == "default"
-            db.init(session)
-            assert len(session.scalars(select(ListingModel)).all()) == 1
-    finally:
-        config.DB_PATH = old_path
-        config.DATABASE_URL = old_url
-        db.get_engine(db.database_url(), reset=True)
-
 
 class FakeMarket(Marketplace):
     name = "FakeML"
@@ -142,14 +102,14 @@ def test_full_cycle(monkeypatch):
     item = lambda p: Scraped("loja", "https://loja/x", "Fone Bluetooth X Pro Preto", p)  # noqa: E731
 
     for _ in range(3):
-        assert engines.run_cycle(items=[item(250)])["candidates"] == 0
-    s = engines.run_cycle(items=[item(150)])
+        assert run_cycle(items=[item(250)])["candidates"] == 0
+    s = run_cycle(items=[item(150)])
     assert s["scraped"] == 1 and s["candidates"] == 1 and s["alerts"] == 1
     assert s["markets"] == ["FakeML"]
     assert s["sync"]["skipped"] is True
     assert "Lucro estimado" in sent[-1]
-    assert engines.run_cycle(items=[item(150)])["alerts"] == 0
-    assert engines.run_cycle(items=[item(140)])["alerts"] == 1
+    assert run_cycle(items=[item(150)])["alerts"] == 0
+    assert run_cycle(items=[item(140)])["alerts"] == 1
 
     with db.connect() as session:
         d = session.scalars(select(Deal).where(Deal.alerted == 1).order_by(Deal.id)).first()
@@ -165,8 +125,8 @@ def test_drop_only_alert_is_deduped(monkeypatch):
     )
     monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
     item = lambda p: Scraped("loja", "https://loja/y", "Air Fryer A&B <4L>", p, target_price=300)  # noqa: E731
-    assert engines.run_cycle(items=[item(290)])["alerts"] == 1
-    assert engines.run_cycle(items=[item(290)])["alerts"] == 0
+    assert run_cycle(items=[item(290)])["alerts"] == 1
+    assert run_cycle(items=[item(290)])["alerts"] == 0
     assert len(sent) == 1 and "A&amp;B &lt;4L&gt;" in sent[0]
 
 
@@ -209,7 +169,7 @@ def test_cycle_uses_active_listings_not_yaml(monkeypatch):
             )
             session.commit()
 
-        summary = engines.run_cycle()
+        summary = run_cycle()
         assert summary["scraped"] == 0 and summary["candidates"] == 0
         assert len(captured["sites"]) == 1
         job = captured["sites"][0]
@@ -243,8 +203,8 @@ def test_hunt_updates_price_history_for_registered_listing(monkeypatch):
             listing_id=lid, variation_id=vid, target_price=3500,
         )
         for price in (4000, 3900, 3800):
-            assert engines.run_cycle(items=[item(price)])["candidates"] == 0
-        drop = engines.run_cycle(items=[item(3000)])
+            assert run_cycle(items=[item(price)])["candidates"] == 0
+        drop = run_cycle(items=[item(3000)])
         assert drop["candidates"] == 1 and drop["alerts"] == 1
 
         with db.connect() as session:

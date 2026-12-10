@@ -63,16 +63,16 @@ flowchart LR
     CF0["Tunnel / Pages"] --> API0
 ```
 
-## O ciclo (`engines.run_cycle`)
+## O ciclo (`run_cycle`)
 
 1. **Coleta** (`scraping/listings.py` + `scraper.py`): lê **listings `enabled`** do catálogo (SQLite) e abre cada URL num Chromium headless (modo `jsonld` por padrão). `config/sites.yaml` é legado/fixture (`legacy_sites.load_sites`), não a fonte de produto.
    - `jsonld`: lê o `schema.org/Product` da página. Não precisa de seletor.
    - `list`: extrai cards de uma página de listagem via seletores CSS (legado YAML).
    - **Alvo:** se a loja entregar JSON-LD em HTML estático, a coleta pode ir no Worker via `fetch`; caso contrário permanece no Playwright.
-2. **Motor 1** (`engines.hunt` + `pricing.is_below_normal`): atualiza o listing (e `price_history` por listing) e marca como candidato se:
+2. **Motor 1** (`scraping.hunt` + `pricing.is_below_normal`): atualiza o listing (e `price_history` por listing) e marca como candidato se:
    - preço ≤ `target_price` do item, ou
    - preço ≤ média dos últimos `HISTORY_DAYS` × (1 − `DROP_PCT`), com pelo menos `MIN_HISTORY_POINTS` coletas.
-3. **Motor 2** (`engines.compare`): para cada candidato, busca em cada marketplace habilitado
+3. **Motor 2** (`scraping.compare`): para cada candidato, busca em cada marketplace habilitado
    (pelo GTIN/EAN, ou pelo título se não houver GTIN ou a busca vier vazia), filtra anúncios
    equivalentes (`matching.same_product`) e calcula o lucro com a **mediana** dos preços:
 
@@ -93,7 +93,7 @@ Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e par
 |---|---|---|
 | `app/config/` | `.env` / settings | não |
 | `app/core/` | `pricing`, `matching` (regras puras) | não |
-| `app/database/` | `session` / `repository` / `migrate` / `models` + Alembic | não |
+| `app/database/` | `session` / `repository` / `models` + Alembic | não |
 | `app/sync/` | upsert SQLite → Supabase (`export` / `upsert` / `service`) | sim (Postgres) |
 | `app/scraping/` | `listings`, `browser`, `jsonld`, `list_mode`, `hunt`, `compare`, `cycle`, `legacy_sites` | sim |
 | `app/marketplaces/` | ML, Shopee (`enabled` / `search`) | sim |
@@ -146,7 +146,7 @@ erDiagram
 ```
 
 Datas em ISO-8601 UTC (texto). SQL sem recursos específicos do SQLite, salvo `AUTOINCREMENT` e `ON CONFLICT`, que o Postgres (Supabase) também suporta (`SERIAL`/`IDENTITY`).  
-Catálogo: [ADR 002](adr/002-catalogo-via-mcp.md). `db.init` migra `products` flat legado → class/variation/listing.
+Catálogo: [ADR 002](adr/002-catalogo-via-mcp.md).
 
 **Onde vive no alvo:** schema canônico no Supabase; SQLite espelha no runner; D1 só kv/locks/índice curto — não substitui `price_history`.  
 Conexão / Alembic / quirks do Session pooler: [SUPABASE.md](SUPABASE.md).  

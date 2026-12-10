@@ -8,7 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app import config
-from app.scraping import engines
+from app.scraping import run_cycle
 from app.security.hmac_webhook import verify
 
 log = logging.getLogger(__name__)
@@ -19,7 +19,7 @@ _cycle_lock = threading.Lock()
 def _run_cycle_locked() -> None:
     try:
         log.info("webhook: ciclo em background")
-        engines.run_cycle()
+        run_cycle()
     finally:
         _cycle_lock.release()
 

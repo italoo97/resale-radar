@@ -103,7 +103,7 @@ def _run() -> list[Step]:
 
     # --- 2. Runner cycle (injected items, no Playwright) ---
     try:
-        from app.scraping import engines
+        from app.scraping import run_cycle
         from app.scraping.types import Scraped
 
         def _noop_markets(conn):
@@ -116,7 +116,7 @@ def _run() -> list[Step]:
             "e2e", "https://e2e.example/item-smoke", "E2E Item", 90.0,
             listing_id=listing_id, target_price=100,
         )
-        summary = engines.run_cycle(items=[item])
+        summary = run_cycle(items=[item])
         assert "scraped" in summary
         add("runner-cycle", "Runner run_cycle (item injetado)", "pass", str(summary))
     except Exception as e:
