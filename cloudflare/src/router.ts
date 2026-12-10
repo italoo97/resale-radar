@@ -61,7 +61,8 @@ export async function route(request: Request, env: Env): Promise<Response> {
     if (hist) return await handleHistory(request, env, Number(hist[1]));
   } catch (e) {
     if (e instanceof SupabaseError) {
-      return json({ ok: false, error: e.message }, e.status >= 400 ? e.status : 502);
+      console.error("supabase upstream", e.message, e.status);
+      return json({ ok: false, error: "upstream_error" }, 502);
     }
     throw e;
   }

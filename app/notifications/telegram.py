@@ -33,7 +33,9 @@ def _send_direct(text: str) -> bool:
         r.raise_for_status()
         return True
     except httpx.HTTPError as e:
-        log.error("falha ao enviar Telegram: %s", e)
+        # Nunca logar str(e): a URL do httpx inclui /bot<TOKEN>/
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        log.error("falha ao enviar Telegram: %s status=%s", type(e).__name__, status)
         return False
 
 

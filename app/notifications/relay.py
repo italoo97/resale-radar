@@ -43,5 +43,6 @@ def send_via_worker(text: str, *, listing_id: int, buy_price: float) -> bool:
             return False
         return bool(data.get("sent") or data.get("ok"))
     except (httpx.HTTPError, ValueError) as e:
-        log.error("falha relay telegram worker: %s", e)
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        log.error("falha relay telegram worker: %s status=%s", type(e).__name__, status)
         return False

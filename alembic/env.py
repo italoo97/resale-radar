@@ -11,7 +11,8 @@ from app.database.session import database_url, remote_database_url
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Evita silenciar loggers da app (ex.: telegram) após upgrade_to_head/init.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 
