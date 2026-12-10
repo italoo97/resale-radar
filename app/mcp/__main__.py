@@ -1,4 +1,4 @@
 """Entrypoint: python -m app.mcp"""
-from .catalog import main
+from app.mcp.server import main
 
 main()

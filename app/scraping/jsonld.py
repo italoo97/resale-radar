@@ -1,0 +1,70 @@
+"""Parser schema.org/Product (JSON-LD) — testável sem navegador."""
+from __future__ import annotations
+
+import json
+import logging
+
+from app.core.pricing import parse_brl
+from app.scraping.browser import Browser, pause
+from app.scraping.types import Scraped
+
+log = logging.getLogger(__name__)
+
+
+def _walk(obj):
+    if isinstance(obj, dict):
+        yield obj
+        for v in obj.values():
+            yield from _walk(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _walk(v)
+
+
+def parse_jsonld_blocks(blocks: list[str]) -> dict | None:
+    """Recebe o texto dos <script type=application/ld+json> e devolve o 1º Product."""
+    for raw in blocks:
+        try:
+            data = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        for node in _walk(data):
+            t = node.get("@type")
+            if t == "Product" or (isinstance(t, list) and "Product" in t):
+                offers = node.get("offers") or {}
+                if isinstance(offers, list):
+                    offers = offers[0] if offers else {}
+                price = offers.get("price") or offers.get("lowPrice")
+                if price is None and isinstance(offers.get("offers"), list) and offers["offers"]:
+                    price = offers["offers"][0].get("price")
+                image = node.get("image")
+                if isinstance(image, list):
+                    image = image[0] if image else None
+                if isinstance(image, dict):
+                    image = image.get("url")
+                gtin = (node.get("gtin13") or node.get("gtin") or node.get("gtin12")
+                        or node.get("gtin14") or node.get("ean"))
+                return {"title": node.get("name"), "price": parse_brl(price),
+                        "gtin": str(gtin) if gtin else None, "image": image,
+                        "available": "OutOfStock" not in str(offers.get("availability", ""))}
+    return None
+
+
+def scrape_jsonld(b: Browser, site: dict) -> list[Scraped]:
+    out = []
+    for entry in site.get("urls", []):
+        url = entry if isinstance(entry, str) else entry["url"]
+        target = None if isinstance(entry, str) else entry.get("target_price")
+        try:
+            page = b.open(url, site.get("wait_for"))
+            blocks = page.locator('script[type="application/ld+json"]').all_inner_texts()
+            page.close()
+            p = parse_jsonld_blocks(blocks)
+            if p and p["price"] and p["title"] and p["available"]:
+                out.append(Scraped(site["name"], url, p["title"], p["price"], p["gtin"], p["image"], target))
+            else:
+                log.warning("[%s] sem Product/preço em %s", site["name"], url)
+        except Exception as e:  # noqa: BLE001
+            log.error("[%s] erro em %s: %s", site["name"], url, e)
+        pause(site)
+    return out

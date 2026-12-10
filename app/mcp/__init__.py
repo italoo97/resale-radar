@@ -1,4 +1,4 @@
 """Servidores MCP (stdio)."""
-from .catalog import mcp
+from app.mcp.server import mcp
 
 __all__ = ["mcp"]

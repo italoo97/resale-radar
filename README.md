@@ -10,20 +10,16 @@ Dois motores:
 
 ```
 app/
-  cli.py              comandos (`python -m app.cli …`)
+  cli.py              python -m app.cli …
   config/             settings (.env)
-  core/               pricing, matching (sem I/O)
-  database/           SQLAlchemy models + session/helpers
-  scraping/           scraper Playwright + engines (Motor 1/2)
-  marketplaces/       ML, Shopee (TikTok: placeholder)
-  notifications/      Telegram
-  api/                FastAPI portal (`uvicorn app.api:app`)
-  mcp/                MCP stdio catálogo (`python -m app.mcp`)
-portal/index.html     portal (API ou Cloudflare Pages)
-config/sites.yaml     lista legada de sites (catálogo via MCP)
-alembic/              migrations
-docs/                 arquitetura, roadmap, MCP
-tests/
+  core/               pricing, matching
+  database/           session, repository, migrate, models
+  scraping/           browser, jsonld, list_mode, hunt, compare, cycle
+  marketplaces/       ML, Shopee
+  notifications/      telegram
+  api/                FastAPI + routes/  → uvicorn app.api:app
+  mcp/                server, service, schemas, tools/  → python -m app.mcp
+portal/  config/sites.yaml  alembic/  docs/  tests/
 ```
 
 O `.env` é lido automaticamente, tanto local quanto no Docker.

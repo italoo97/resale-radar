@@ -1,6 +1,6 @@
 """Camada de dados (SQLAlchemy + helpers do catálogo)."""
-from .db import *  # noqa: F403
-from .models import (  # noqa: F401
+from app.database.db import *  # noqa: F403
+from app.database.models import (  # noqa: F401
     Base,
     Deal,
     Kv,

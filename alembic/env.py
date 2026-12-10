@@ -7,8 +7,8 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from app import config as app_config
-from app.database.db import database_url
 from app.database.models import Base
+from app.database.session import database_url
 
 config = context.config
 if config.config_file_name is not None:

@@ -4,9 +4,9 @@ import os
 import pytest
 
 from app import config, database as db
-from app.mcp.catalog import (
+from app.mcp.server import mcp
+from app.mcp.service import (
     list_catalog_impl,
-    mcp,
     register_listing_impl,
     register_product_class_impl,
     register_variation_impl,

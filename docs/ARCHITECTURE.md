@@ -92,12 +92,12 @@ Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e par
 |---|---|---|
 | `app/config/` | `.env` / settings | não |
 | `app/core/` | `pricing`, `matching` (regras puras) | não |
-| `app/database/` | SQLAlchemy models + session/helpers + Alembic | não |
-| `app/scraping/` | Playwright + engines (Motor 1/2) | sim |
+| `app/database/` | `session` / `repository` / `migrate` / `models` + Alembic | não |
+| `app/scraping/` | `browser`, `jsonld`, `list_mode`, `hunt`, `compare`, `cycle` | sim |
 | `app/marketplaces/` | ML, Shopee (`enabled` / `search`) | sim |
 | `app/notifications/` | Telegram | sim |
-| `app/api/` | FastAPI read-only + portal | não |
-| `app/mcp/` | MCP stdio (registro de catálogo) | via DB |
+| `app/api/` | FastAPI + `routes/` (deals, products, stats, health) | não |
+| `app/mcp/` | `server` + `tools/` + `service` + `schemas` | via DB |
 | `app/cli.py` | `worker`, `hunt-once`, `ml-auth`, testes manuais | — |
 
 Entrypoints: `python -m app.cli …`, `python -m app.mcp`, `uvicorn app.api:app`.
