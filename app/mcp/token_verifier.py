@@ -1,4 +1,4 @@
-"""TokenVerifier: OAuth access tokens, or static MCP_CLIENT_SECRET / PORTAL_TOKEN Bearer."""
+"""TokenVerifier: OAuth access tokens, or static MCP_CLIENT_SECRET Bearer."""
 from __future__ import annotations
 
 import secrets

@@ -79,7 +79,7 @@ O processo `uvicorn` monta o MCP **streamable-http** em **`/mcp`**, com **OAuth 
 |---|---|
 | **MCP URL** | `https://ofertas-runner.fly.dev/mcp/` (barra final) |
 | **Auth (Grok.com Custom Connector)** | OAuth 2.1 authorization code + PKCE — **não** static bearer / `?token=` |
-| **Auth (CLI / xAI API)** | `Authorization: Bearer <MCP_CLIENT_SECRET\|PORTAL_TOKEN>` ou `X-Token` |
+| **Auth (CLI / xAI API)** | `Authorization: Bearer <MCP_CLIENT_SECRET>` ou `X-Token` |
 | **Toggle** | `MCP_HTTP=0` desliga o mount (default `1`) |
 
 **Nunca** cole `PORTAL_TOKEN` / `MCP_OAUTH_PASSWORD` / `MCP_CLIENT_SECRET` no chat. Segredos só em `fly secrets` / password manager / formulário `/login` no browser.
@@ -105,7 +105,7 @@ Passo a passo:
 2. Cole a **MCP server URL** acima.
 3. Preencha Client ID / endpoints / scope / Token Auth Method conforme a tabela (secret vazio).
 4. **Save and Continue** — o browser abre `https://ofertas-runner.fly.dev/login`.
-5. Digite a senha do runner **só no formulário do browser** (`MCP_OAUTH_PASSWORD` se existir; senão o mesmo valor do portal em `PORTAL_TOKEN`).
+5. Digite a senha do runner **só no formulário do browser** (`MCP_OAUTH_PASSWORD`).
 6. Após Authorize, o Grok guarda o access/refresh token no connector — não há token na URL (`?token=` é proibido).
 
 Descoberta automática (clientes que suportam RFC 8414/9728):
@@ -138,7 +138,7 @@ grok mcp add --transport http ofertas https://ofertas-runner.fly.dev/mcp/ \
   "type": "mcp",
   "server_url": "https://ofertas-runner.fly.dev/mcp/",
   "server_label": "ofertas",
-  "authorization": "<MCP_CLIENT_SECRET or PORTAL_TOKEN>"
+  "authorization": "<MCP_CLIENT_SECRET>"
 }
 ```
 
@@ -167,10 +167,10 @@ O Worker Cloudflare **não** embute o protocolo MCP — o bridge HTTP é o Pytho
 
 ```bash
 export PATH="$HOME/.fly/bin:$PATH"
-# Senha do formulário /login (opcional; senão usa PORTAL_TOKEN):
+# Senha do formulário /login (obrigatória para o Grok):
 #   openssl rand -hex 24   # guarde no password manager
 #   fly secrets set MCP_OAUTH_PASSWORD -a ofertas-runner   # lê do env da shell
-# Bearer estático opcional para CLI (senão usa PORTAL_TOKEN):
+# Bearer estático para CLI (opcional; vazio = desativado):
 #   fly secrets set MCP_CLIENT_SECRET -a ofertas-runner
 # URL canônica (default no Fly via FLY_APP_NAME):
 #   fly secrets set MCP_PUBLIC_BASE_URL=https://ofertas-runner.fly.dev -a ofertas-runner
@@ -183,12 +183,12 @@ Variáveis:
 | `MCP_HTTP` | `1` (default) monta `/mcp` no uvicorn; `0` desliga |
 | `MCP_PUBLIC_BASE_URL` | Issuer/resource base (default `https://$FLY_APP_NAME.fly.dev`) |
 | `MCP_OAUTH_CLIENT_ID` | Client ID público pré-registrado (default `ofertas-grok`) |
-| `MCP_OAUTH_PASSWORD` | Senha do `/login` OAuth; fallback = `PORTAL_TOKEN` |
-| `MCP_CLIENT_SECRET` | Bearer estático CLI/API; fallback = `PORTAL_TOKEN` |
+| `MCP_OAUTH_PASSWORD` | Senha do `/login` OAuth. **Obrigatória**; sem ela o login responde 503 |
+| `MCP_CLIENT_SECRET` | Bearer estático CLI/API. Vazio = desativado |
 | `MCP_TRANSPORT` | CLI: `stdio` / `streamable-http` / `sse` |
 | `MCP_HOST` / `MCP_PORT` / `MCP_PATH` | CLI bind HTTP |
 | `MCP_ALLOW_HUNT` | `1` para liberar `run_hunt_once` |
-| `PORTAL_TOKEN` | auth do portal + fallback OAuth login / static Bearer |
+| `PORTAL_TOKEN` | auth do portal **apenas** (não vale para o MCP) |
 
 ## Teste sem cliente
 
