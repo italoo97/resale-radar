@@ -1,10 +1,9 @@
-/** Dedupe REALERT_HOURS via D1 (ops) e Supabase (canônico). */
+/** Dedupe REALERT_HOURS via D1 (rede de segurança; runner já dedupe antes). */
 import type { Env } from "../env";
-import { supabaseConfigured, supabaseGet } from "../supabase/client";
 
 export type DedupeResult = {
   fresh: boolean;
-  source: "none" | "d1" | "supabase";
+  source: "none" | "d1";
   prev_price?: number;
 };
 
@@ -42,45 +41,13 @@ export async function checkD1(
   return { fresh, source: "d1", prev_price: row.buy_price };
 }
 
-export async function checkSupabase(
-  env: Env,
-  listingId: number,
-  buyPrice: number,
-): Promise<DedupeResult> {
-  if (!supabaseConfigured(env)) return { fresh: true, source: "none" };
-  const since = hoursAgoIso(realertHours(env));
-  const rows = await supabaseGet<{ buy_price: number; created_at: string }[]>(env, "deals", {
-    select: "buy_price,created_at",
-    listing_id: `eq.${listingId}`,
-    alerted: "eq.1",
-    created_at: `gte.${since}`,
-    order: "created_at.desc",
-    limit: "1",
-  });
-  const row = rows[0];
-  if (!row) return { fresh: true, source: "none" };
-  return {
-    fresh: isFresh(row.buy_price, buyPrice),
-    source: "supabase",
-    prev_price: row.buy_price,
-  };
-}
-
-/** D1 primeiro; se fresh, confirma no Supabase quando configurado. */
+/** Só D1: runner já fez dedupe; aqui é rede de segurança. */
 export async function shouldSendAlert(
   env: Env,
   listingId: number,
   buyPrice: number,
 ): Promise<DedupeResult> {
-  const d1 = await checkD1(env, listingId, buyPrice);
-  if (!d1.fresh) return d1;
-  try {
-    const sb = await checkSupabase(env, listingId, buyPrice);
-    if (!sb.fresh) return sb;
-  } catch {
-    // Supabase indisponível: confia no D1
-  }
-  return { fresh: true, source: "none" };
+  return checkD1(env, listingId, buyPrice);
 }
 
 export async function recordAlert(
