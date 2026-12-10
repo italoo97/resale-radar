@@ -146,7 +146,8 @@ erDiagram
 Datas em ISO-8601 UTC (texto). SQL sem recursos específicos do SQLite, salvo `AUTOINCREMENT` e `ON CONFLICT`, que o Postgres (Supabase) também suporta (`SERIAL`/`IDENTITY`).  
 Catálogo: [ADR 002](adr/002-catalogo-via-mcp.md). `db.init` migra `products` flat legado → class/variation/listing.
 
-**Onde vive no alvo:** schema canônico no Supabase; SQLite espelha no runner; D1 só kv/locks/índice curto — não substitui `price_history`.
+**Onde vive no alvo:** schema canônico no Supabase; SQLite espelha no runner; D1 só kv/locks/índice curto — não substitui `price_history`.  
+Conexão / Alembic / quirks do Session pooler: [SUPABASE.md](SUPABASE.md).
 
 ## Adicionar um marketplace
 

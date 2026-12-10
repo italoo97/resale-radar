@@ -23,10 +23,34 @@ def ago(hours: float = 0, days: float = 0) -> str:
     return (datetime.now(timezone.utc) - timedelta(hours=hours, days=days)).isoformat(timespec="seconds")
 
 
+def normalize_database_url(url: str) -> str:
+    """Garante driver psycopg e SSL no pooler Supabase.
+
+    - `postgres://` / `postgresql://` → `postgresql+psycopg://`
+    - hosts `*.supabase.com` / `*.pooler.supabase.com` sem `sslmode` → `sslmode=require`
+    Session pooler (porta 5432) é o recomendado para Alembic/DDL; transaction pooler
+    (6543) pode falhar em migrations.
+    """
+    u = url.strip()
+    if u.startswith("postgres://"):
+        u = "postgresql+psycopg://" + u[len("postgres://"):]
+    elif u.startswith("postgresql://") and "+psycopg" not in u.split("://", 1)[0]:
+        u = "postgresql+psycopg://" + u[len("postgresql://"):]
+    host = ""
+    try:
+        after = u.split("://", 1)[1]
+        host = after.rsplit("@", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower()
+    except IndexError:
+        host = ""
+    if ("supabase.com" in host or "pooler.supabase" in host) and "sslmode=" not in u:
+        u = u + ("&" if "?" in u else "?") + "sslmode=require"
+    return u
+
+
 def database_url(path: str | None = None) -> str:
     """URL SQLAlchemy. Prefere DATABASE_URL; senão sqlite em DB_PATH."""
     if not path and config.DATABASE_URL:
-        return config.DATABASE_URL
+        return normalize_database_url(config.DATABASE_URL)
     db_path = Path(path or config.DB_PATH)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     return f"sqlite:///{db_path.resolve()}"

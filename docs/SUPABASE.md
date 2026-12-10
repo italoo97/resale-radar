@@ -1,0 +1,40 @@
+# Supabase — schema e conexão
+
+Schema canônico: `product_classes` → `variations` → `listings` → `price_history` (+ `deals`, `kv`), aplicado via Alembic (`alembic upgrade head`).
+
+## `DATABASE_URL`
+
+1. No painel Supabase: **Project Settings → Database → Connection string → Session pooler**.
+2. Porta **5432** (session). Não use Transaction pooler (**6543**) para migrations/DDL.
+3. Scheme SQLAlchemy: `postgresql+psycopg://` (não `postgres://`).
+4. SSL: acrescente `?sslmode=require` (obrigatório no pooler).
+5. Coloque só no `.env` local — nunca no git.
+
+`app.database.session.normalize_database_url` corrige scheme e injeta `sslmode=require` em hosts `*.supabase.com` se faltar.
+
+## Dependência
+
+```bash
+pip install 'psycopg[binary]>=3.2'   # já em requirements.txt
+```
+
+## Migrar
+
+```bash
+# com DATABASE_URL no .env
+alembic upgrade head
+# ou
+python -c "from app.database.session import upgrade_to_head; upgrade_to_head()"
+```
+
+## Quirks (pooler / SSL)
+
+| Situação | O que fazer |
+|---|---|
+| `sslmode` ausente | conexão recusada → `?sslmode=require` |
+| Transaction pooler `:6543` | prepared statements / DDL instáveis → Session `:5432` |
+| `postgres://` no URI | SQLAlchemy 2 + psycopg3 → trocar para `postgresql+psycopg://` |
+| IPv6 / rede restrita | Session pooler costuma funcionar melhor que direct `db.<ref>.supabase.co` |
+| Senha com caracteres especiais | URL-encode (`@` → `%40`, etc.) |
+
+SQLite local (`DB_PATH`) continua válido quando `DATABASE_URL` está vazio (dev/testes).

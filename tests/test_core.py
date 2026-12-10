@@ -8,6 +8,11 @@ os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "t.db")
 os.environ.pop("DATABASE_URL", None)
 
 from app import config, database as db  # noqa: E402
+
+# .env pode ter setdefault'ado DATABASE_URL no import — testes ficam em SQLite.
+config.DATABASE_URL = ""
+os.environ.pop("DATABASE_URL", None)
+
 from app.core.matching import same_product, score  # noqa: E402
 from app.core.pricing import evaluate_channel, is_below_normal, parse_brl, worth_it  # noqa: E402
 from app.database.models import Deal, Listing as ListingModel  # noqa: E402

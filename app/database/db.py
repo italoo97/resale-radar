@@ -33,6 +33,7 @@ from app.database.session import (  # noqa: F401
     database_url,
     get_engine,
     init,
+    normalize_database_url,
     now,
     upgrade_to_head,
 )
