@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portal de Ofertas</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#262a33; --txt:#e8e9ec; --mut:#9097a3; --ok:#3ecf8e; --warn:#f5a524; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:16px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  h1 { font-size:18px; margin:0; flex:1; }
+  input, button, select { background:var(--card); color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; }
+  button { cursor:pointer; }
+  main { padding:16px; max-width:1100px; margin:auto; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; margin-bottom:16px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .stat b { display:block; font-size:22px; }
+  .stat span, .mut { color:var(--mut); font-size:13px; }
+  .tabs { display:flex; gap:8px; margin-bottom:12px; }
+  .tabs button.on { border-color:var(--ok); color:var(--ok); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:10px; }
+  .card a { color:var(--txt); text-decoration:none; font-weight:500; }
+  .row { display:flex; gap:14px; flex-wrap:wrap; margin-top:6px; }
+  .profit { color:var(--ok); font-weight:600; }
+  .pill { font-size:12px; padding:2px 8px; border-radius:99px; border:1px solid var(--line); color:var(--mut); }
+  #err { color:var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Portal de Ofertas</h1>
+  <input id="api" placeholder="URL da API (vazio = mesma origem)" size="28">
+  <input id="tok" placeholder="Token" type="password" size="12">
+  <button onclick="save()">Salvar</button>
+</header>
+<main>
+  <div class="stats" id="stats"></div>
+  <div class="tabs">
+    <button id="t-deals" class="on" onclick="tab('deals')">Oportunidades</button>
+    <button id="t-all" onclick="tab('all')">Todas as quedas</button>
+    <button id="t-prod" onclick="tab('prod')">Produtos monitorados</button>
+  </div>
+  <p id="err"></p>
+  <div id="list"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const store = { get:k=>{try{return localStorage.getItem(k)||''}catch{return ''}}, set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}} };
+$('api').value = store.get('api'); $('tok').value = store.get('tok');
+let current = 'deals';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const brl = v => v == null ? '—' : v.toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
+const when = s => s ? new Date(s).toLocaleString('pt-BR') : '—';
+
+async function get(path) {
+  const base = $('api').value.replace(/\/$/, '');
+  const r = await fetch(base + path, { headers: { 'X-Token': $('tok').value } });
+  if (!r.ok) throw new Error(r.status === 401 ? 'Token inválido' : 'Erro ' + r.status);
+  return r.json();
+}
+function save() { store.set('api', $('api').value); store.set('tok', $('tok').value); load(); }
+function tab(t) { current = t; ['deals','all','prod'].forEach(x => $('t-'+x).classList.toggle('on', x===t)); load(); }
+
+function dealCard(d) {
+  const ch = (d.details.channels || []).map(c =>
+    `<span class="pill">${esc(c.channel)}: ${brl(c.market_price)} · lucro ${brl(c.profit)}</span>`).join(' ');
+  return `<div class="card">
+    <a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.title)}</a>
+    <div class="row"><span>Compra <b>${brl(d.buy_price)}</b> em ${esc(d.site)}</span>
+      ${d.profit != null ? `<span class="profit">Lucro ${brl(d.profit)} (${Math.round(d.margin*100)}%) via ${esc(d.best_channel)}</span>` : '<span class="mut">sem comparação</span>'}</div>
+    <div class="row mut">${esc(d.details.reason)} · ${when(d.created_at)}</div>
+    <div class="row">${ch}</div></div>`;
+}
+function prodCard(p) {
+  return `<div class="card"><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>
+    <div class="row"><span>${brl(p.last_price)}</span><span class="mut">${esc(p.site)}</span>
+    ${p.target_price ? `<span class="pill">alvo ${brl(p.target_price)}</span>` : ''}
+    <span class="mut">atualizado ${when(p.updated_at)}</span></div></div>`;
+}
+
+async function load() {
+  $('err').textContent = '';
+  try {
+    const s = await get('/api/stats');
+    $('stats').innerHTML = [['Produtos', s.products], ['Preços coletados', s.prices], ['Alertas', s.deals], ['Última coleta', when(s.last_seen)]]
+      .map(([k, v]) => `<div class="stat"><span>${k}</span><b>${esc(v)}</b></div>`).join('');
+    let html;
+    if (current === 'prod') html = (await get('/api/products')).map(prodCard).join('');
+    else html = (await get('/api/deals?only_good=' + (current === 'deals'))).map(dealCard).join('');
+    $('list').innerHTML = html || '<p class="mut">Nada por aqui ainda. O primeiro ciclo cria o histórico; quedas aparecem depois de algumas coletas.</p>';
+  } catch (e) { $('err').textContent = e.message; }
+}
+load(); setInterval(load, 60000);
+</script>
+</body>
+</html>

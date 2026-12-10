@@ -1,0 +1,107 @@
+# Portal de Ofertas — MVP
+
+Monitora lojas, detecta preços abaixo do normal e compara com Mercado Livre e Shopee para dizer se vale a pena revender. Os alertas chegam no Telegram. Roda de graça na Oracle Always Free.
+
+📐 [Arquitetura](docs/ARCHITECTURE.md) · 🗺️ [Roadmap](docs/ROADMAP.md)
+
+Dois motores:
+- **Motor 1 (caçador)** visita os sites que você listar em `config/sites.yaml`, guarda o histórico de preços e marca como candidato o produto que cair X% abaixo da média dele (ou abaixo de um preço-alvo).
+- **Motor 2 (comparador)** busca cada candidato no Mercado Livre e na Shopee, casa o produto pelo EAN ou pelo título, calcula o lucro líquido depois das taxas e manda alerta no Telegram se valer a pena.
+
+```
+app/
+  scraper.py        Playwright: modos jsonld e list
+  engines.py        Motor 1, Motor 2 e o ciclo completo
+  pricing.py        regras de preço, margem e "vale a pena"
+  matching.py       casamento de produtos entre lojas
+  marketplaces/     mercadolivre.py, shopee.py (TikTok: placeholder)
+  notifier.py       Telegram
+  api.py            API do portal (FastAPI)
+  cli.py            comandos
+portal/index.html   portal (serve pela API ou pelo Cloudflare Pages)
+config/sites.yaml   o que monitorar
+docs/               arquitetura e roadmap
+tests/              testes (sem rede)
+```
+
+O `.env` é lido automaticamente, tanto local quanto no Docker.
+
+## 1. Rodar no seu PC (teste rápido)
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+playwright install chromium
+cp .env.example .env            # preencha o que já tiver
+python -m pytest -q             # todos os testes devem passar
+python -m app.cli hunt-once     # roda um ciclo
+uvicorn app.api:app --port 8000 # portal em http://localhost:8000
+```
+
+O Motor 1 precisa de pelo menos 3 coletas (`MIN_HISTORY_POINTS`) para saber o que é o preço "normal". Antes disso, só o `target_price` dispara alerta.
+
+## 2. Credenciais (todas grátis)
+
+**Telegram (faça primeiro, leva 2 minutos)**
+1. No Telegram, fale com o @BotFather, use `/newbot` e copie o token para `TELEGRAM_TOKEN`.
+2. Mande qualquer mensagem pro seu bot. Depois fale com o @userinfobot e copie seu id para `TELEGRAM_CHAT_ID`.
+3. Teste com `python -m app.cli test-telegram`.
+
+**Mercado Livre**
+1. Crie uma aplicação em developers.mercadolivre.com.br. A redirect URI pode ser `https://localhost/callback`.
+2. Coloque `ML_CLIENT_ID` e `ML_CLIENT_SECRET` no `.env`.
+3. Rode `python -m app.cli ml-auth`, abra o link, autorize e cole o `code` da URL de retorno (a página vai dar erro, mas o code está na barra de endereço).
+4. Teste com `python -m app.cli test-market "air fryer 4l"`.
+
+**Shopee Afiliados**: peça acesso em affiliate.shopee.com.br. A aprovação é manual e pode levar alguns dias, então peça logo. Depois copie o App ID e o Secret da seção Open API. Se a busca vier vazia, confira os nomes dos campos do `productOfferV2` na doc do painel e ajuste a `QUERY` em `marketplaces/shopee.py`.
+
+**TikTok Shop**: fica desativado no MVP.
+
+Enquanto nenhum marketplace estiver configurado, o sistema já avisa as quedas de preço do Motor 1, uma vez por produto e de novo só se o preço cair mais.
+
+## 3. Configurar os sites
+
+Comece pelo **modo jsonld**: cole URLs de páginas de produto. Quase toda loja publica o schema.org/Product, então não precisa de seletor nenhum.
+Depois use o **modo list** para varrer páginas de ofertas inteiras. Pegue os seletores com Inspecionar elemento no navegador.
+Mantenha o `delay` e o `HUNT_INTERVAL_MIN` gentis (60 min ou mais), respeite os termos de uso dos sites e evite páginas que exigem login.
+
+## 4. Subir na Oracle Always Free
+
+1. Crie uma VM **Ampere A1 (ARM)** com Ubuntu 22.04 ou 24.04. 1 OCPU e 6 GB já sobram pro MVP. Se aparecer "out of capacity", tente outro availability domain ou outro horário.
+2. Na VM:
+   ```bash
+   sudo apt update && sudo apt install -y docker.io docker-compose-v2 git
+   sudo usermod -aG docker $USER && newgrp docker
+   git clone <seu-repo> ofertas && cd ofertas
+   cp .env.example .env && nano .env
+   docker compose up -d --build
+   docker compose logs -f worker
+   docker compose run --rm worker python -m app.cli ml-auth   # 1ª vez
+   ```
+3. A API só escuta em `127.0.0.1:8000`, então não precisa abrir porta no firewall da Oracle.
+
+## 5. Acessar o portal de fora (Cloudflare Tunnel, grátis)
+
+1. No painel da Cloudflare, vá em Zero Trust > Networks > Tunnels > Create tunnel (tipo cloudflared) e copie o token para `CF_TUNNEL_TOKEN`.
+2. Em Public Hostname, aponte `ofertas.seudominio.com` para `http://api:8000`.
+3. Rode `docker compose --profile tunnel up -d`.
+4. Abra o portal, cole o `PORTAL_TOKEN` e salve.
+
+Se quiser o front no **Cloudflare Pages**, publique só a pasta `portal/` e, no campo "URL da API" do portal, coloque o endereço do túnel.
+Sem domínio próprio, `cloudflared tunnel --url http://localhost:8000` gera uma URL `trycloudflare.com` temporária para testes.
+
+## 6. Migrar para VPS (Integrator ou outra)
+
+Copie a pasta inteira, incluindo `data/` e `.env`, e rode `docker compose up -d --build`. Não precisa mudar nenhum código.
+Se o volume crescer, troque o SQLite por Postgres. O SQL usado é padrão: basta trocar o `connect()` em `db.py` por psycopg e ajustar o `AUTOINCREMENT` para `SERIAL`.
+
+## Ajustes principais (.env)
+
+| Variável | O que faz |
+|---|---|
+| `DROP_PCT` | queda mínima em relação à média histórica (0.20 = 20%) |
+| `ML_FEE_PCT`, `SHOPEE_FEE_PCT` | taxa estimada de cada canal, ajuste pra sua categoria |
+| `*_FIXED_FEE` | custo fixo por venda |
+| `SHIPPING_COST` | frete pra você receber o produto |
+| `MIN_MARGIN_PCT`, `MIN_PROFIT` | quando um negócio vale alerta |
+| `MATCH_THRESHOLD` | rigor do casamento por título (0 a 100) |

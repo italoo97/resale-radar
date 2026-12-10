@@ -1,0 +1,61 @@
+"""Configurações lidas de variáveis de ambiente (.env)."""
+import os
+from pathlib import Path
+
+
+def _f(name: str, default: float) -> float:
+    return float(os.getenv(name, default))
+
+
+def _i(name: str, default: int) -> int:
+    return int(os.getenv(name, default))
+
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Carrega o .env quando roda fora do Docker (no compose o env_file já faz isso).
+# Variáveis já definidas no ambiente têm prioridade.
+_env = BASE_DIR / ".env"
+if _env.exists():
+    for _line in _env.read_text(encoding="utf-8").splitlines():
+        _k, _sep, _v = _line.partition("=")
+        if _sep and not _k.strip().startswith("#"):
+            os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
+DB_PATH = os.getenv("DB_PATH", str(BASE_DIR / "data" / "ofertas.db"))
+SITES_FILE = os.getenv("SITES_FILE", str(BASE_DIR / "config" / "sites.yaml"))
+
+# Agendamento
+HUNT_INTERVAL_MIN = _i("HUNT_INTERVAL_MIN", 60)
+
+# Motor 1 — quando um preço é considerado "abaixo do normal"
+DROP_PCT = _f("DROP_PCT", 0.20)            # 20% abaixo da média histórica
+HISTORY_DAYS = _i("HISTORY_DAYS", 30)
+MIN_HISTORY_POINTS = _i("MIN_HISTORY_POINTS", 3)
+
+# Motor 2 — custos de revenda (ajuste conforme sua categoria/plano)
+ML_FEE_PCT = _f("ML_FEE_PCT", 0.14)
+ML_FIXED_FEE = _f("ML_FIXED_FEE", 6.0)
+SHOPEE_FEE_PCT = _f("SHOPEE_FEE_PCT", 0.20)
+SHOPEE_FIXED_FEE = _f("SHOPEE_FIXED_FEE", 4.0)
+SHIPPING_COST = _f("SHIPPING_COST", 0.0)   # frete que você paga pra receber o produto
+MIN_MARGIN_PCT = _f("MIN_MARGIN_PCT", 0.15)
+MIN_PROFIT = _f("MIN_PROFIT", 20.0)
+MATCH_THRESHOLD = _i("MATCH_THRESHOLD", 80)  # similaridade de título 0-100
+REALERT_HOURS = _i("REALERT_HOURS", 24)
+
+# Mercado Livre
+ML_CLIENT_ID = os.getenv("ML_CLIENT_ID", "")
+ML_CLIENT_SECRET = os.getenv("ML_CLIENT_SECRET", "")
+ML_REDIRECT_URI = os.getenv("ML_REDIRECT_URI", "https://localhost/callback")
+
+# Shopee Afiliados
+SHOPEE_APP_ID = os.getenv("SHOPEE_APP_ID", "")
+SHOPEE_SECRET = os.getenv("SHOPEE_SECRET", "")
+
+# Telegram
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "")
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
+
+# Portal
+PORTAL_TOKEN = os.getenv("PORTAL_TOKEN", "")
+CORS_ORIGINS = [o for o in os.getenv("CORS_ORIGINS", "*").split(",") if o]

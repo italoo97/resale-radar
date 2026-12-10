@@ -1,0 +1,166 @@
+# Arquitetura
+
+Documento de arquitetura do MVP e do **alvo híbrido** (ver [ADR 001](adr/001-arquitetura-hibrida.md)).  
+Hoje o código ainda roda o ciclo inteiro na VM (APScheduler + SQLite + FastAPI). O ADR fixa para onde vamos sem mudar aplicação nesta etapa.
+
+## Visão geral — alvo híbrido
+
+```mermaid
+flowchart LR
+    subgraph CF["Cloudflare free"]
+      CRON["Cron"] --> DO["Durable Object<br/>scheduler / mutex"]
+      DO -->|dispara ciclo| WH["Worker"]
+      WH --> API["API read-only"]
+      WH --> MCP["MCP HTTP"]
+      WH --> D1[(D1<br/>kv / locks)]
+      WH --> R2[(R2<br/>backups)]
+      PAGES["Pages<br/>portal/"] --> API
+    end
+    subgraph HOST["Host free com browser<br/>Oracle Always Free ou equiv."]
+      RUN["runner Python<br/>Playwright + Motor 1/2"]
+      SQLITE[(SQLite cache)]
+      RUN --> SQLITE
+    end
+    SITES["Lojas-alvo"] -->|Playwright| RUN
+    SITES -.->|fetch JSON-LD só se HTML estático| WH
+    DO -->|webhook assinado| RUN
+    RUN -->|upsert| SB[(Supabase<br/>histórico canônico)]
+    API --> SB
+    MCP --> SB
+    RUN -->|alerta| TG["Telegram"]
+    WH -.->|alerta opcional| TG
+    YOU(("você / Grok")) --> PAGES
+    YOU --> MCP
+    TG --> YOU
+```
+
+| Peça | Onde | Papel |
+|---|---|---|
+| Scraper browser (Playwright) | Host free com Chromium | Motor 1 / `mode: list` / páginas JS |
+| Fetch JSON-LD | Worker (opcional) | Só HTML/JSON-LD estático suficiente |
+| Scheduler / mutex | Durable Object + Cron | 1 ciclo por vez; aposenta APScheduler |
+| Ops leve | D1 | kv, tokens, locks, deals recentes |
+| Histórico de preços | **Supabase** | Canônico; portal e MCP leem daqui |
+| Cache local do ciclo | SQLite no runner | Como hoje em `data/ofertas.db` |
+| Backups / HTML bruto | R2 | Snapshot SQLite ou export |
+| API + portal | Worker + Pages | Substitui uvicorn exposto |
+| Agente | MCP | Tools para Grok/Cursor |
+| Alertas | Telegram | Mantido |
+
+**MVP atual (ainda no código):** Docker Compose na VM — `worker` (APScheduler) + `api` (FastAPI) compartilhando `./data`, acesso externo via Cloudflare Tunnel/Pages. Ver diagrama legado abaixo.
+
+```mermaid
+flowchart LR
+    subgraph VM["VM — estado atual do código"]
+        W["worker<br/>APScheduler"] --> M1["Motor 1"]
+        M1 -->|candidatos| M2["Motor 2"]
+        M1 & M2 --> DB[(SQLite)]
+        API0["api FastAPI"] --> DB
+    end
+    SITES0["sites.yaml"] -->|Playwright| M1
+    M2 --> TG0["Telegram"]
+    CF0["Tunnel / Pages"] --> API0
+```
+
+## O ciclo (`engines.run_cycle`)
+
+1. **Coleta** (`scraper.py`): abre cada URL de `config/sites.yaml` num Chromium headless.
+   - `jsonld`: lê o `schema.org/Product` da página. Não precisa de seletor.
+   - `list`: extrai cards de uma página de listagem via seletores CSS.
+   - **Alvo:** se a loja entregar JSON-LD em HTML estático, a coleta pode ir no Worker via `fetch`; caso contrário permanece no Playwright.
+2. **Motor 1** (`engines.hunt` + `pricing.is_below_normal`): grava o preço no histórico e marca como candidato se:
+   - preço ≤ `target_price` do item, ou
+   - preço ≤ média dos últimos `HISTORY_DAYS` × (1 − `DROP_PCT`), com pelo menos `MIN_HISTORY_POINTS` coletas.
+3. **Motor 2** (`engines.compare`): para cada candidato, busca em cada marketplace habilitado
+   (pelo GTIN/EAN, ou pelo título se não houver GTIN ou a busca vier vazia), filtra anúncios
+   equivalentes (`matching.same_product`) e calcula o lucro com a **mediana** dos preços:
+
+   ```
+   líquido = mediana × (1 − taxa%) − taxa_fixa
+   lucro   = líquido − (compra + frete)
+   margem  = lucro / (compra + frete)
+   ```
+4. **Alerta** (`notifier.py`): manda no Telegram se `margem ≥ MIN_MARGIN_PCT` e `lucro ≥ MIN_PROFIT`.
+   Sem nenhum marketplace configurado, manda só a queda de preço.
+   O mesmo produto só é alertado de novo dentro de `REALERT_HOURS` se o preço cair mais.
+
+Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e para calibrar os parâmetros depois. No alvo híbrido, o runner faz upsert desses dados no Supabase após o ciclo.
+
+## Módulos (MVP Python)
+
+| Arquivo | Responsabilidade | Rede? |
+|---|---|---|
+| `app/config.py` | lê `.env` e variáveis de ambiente | não |
+| `app/pricing.py` | `parse_brl`, regra do Motor 1, cálculo de margem | não |
+| `app/matching.py` | casamento de produtos (GTIN → título fuzzy + blocklist + números) | não |
+| `app/scraper.py` | Playwright + parser de JSON-LD | sim |
+| `app/marketplaces/` | um arquivo por canal, todos com `enabled()` e `search()` | sim |
+| `app/engines.py` | orquestra Motor 1 → Motor 2 → alerta | via módulos |
+| `app/notifier.py` | Telegram | sim |
+| `app/db.py` | schema e queries SQLite | não |
+| `app/api.py` | API somente leitura + portal | não |
+| `app/cli.py` | ponto de entrada (`worker`, `hunt-once`, `ml-auth`, testes manuais) | — |
+
+As regras de negócio (`pricing`, `matching`) não acessam rede nem banco, por isso os testes cobrem elas sem mocks.
+
+## Modelo de dados
+
+```mermaid
+erDiagram
+    products ||--o{ price_history : "tem"
+    products ||--o{ deals : "gera"
+    products { int id PK
+               text site
+               text url UK
+               text title
+               text gtin
+               real target_price
+               real last_price }
+    price_history { int product_id FK
+                    real price
+                    text seen_at }
+    deals { int product_id FK
+            real buy_price
+            text best_channel
+            real market_price
+            real profit
+            real margin
+            text details "JSON: motivo + todos os canais"
+            int alerted }
+    kv { text key PK
+         text value "ex.: token OAuth do ML" }
+```
+
+Datas em ISO-8601 UTC (texto). SQL sem recursos específicos do SQLite, salvo `AUTOINCREMENT` e `ON CONFLICT`, que o Postgres (Supabase) também suporta (`SERIAL`/`IDENTITY`).
+
+**Onde vive no alvo:** schema canônico no Supabase; SQLite espelha no runner; D1 só kv/locks/índice curto — não substitui `price_history`.
+
+## Adicionar um marketplace
+
+1. Crie `app/marketplaces/<canal>.py` com uma classe que herda `Marketplace` e define `name`, `fee_pct`, `fixed_fee`, `enabled()` e `search(query, limit) -> list[Listing]`.
+2. Inclua a classe em `all_marketplaces()` em `app/marketplaces/__init__.py`.
+3. Adicione as variáveis no `config.py` e no `.env.example`.
+
+## Decisões
+
+| Decisão | Por quê | Quando rever |
+|---|---|---|
+| Híbrido: Playwright no host free; CF para API/orquestração | Workers free não roda Chromium nem jobs longos — [ADR 001](adr/001-arquitetura-hibrida.md) | Browser Rendering pago ou host free inviável |
+| Fetch JSON-LD no Worker só se HTML estático bastar | Evita falso “100% no CF” em lojas JS/anti-bot | Site a site, após smoke |
+| Supabase = histórico canônico; D1 = ops leve | Séries longas e SQL do portal vs limites do D1 free | Volume mínimo extremo |
+| SQLite no runner como cache | Zero ops no ciclo local; sync depois | Vários runners → só Supabase |
+| DO + Cron no lugar do APScheduler | Mutex distribuído sem Redis | — |
+| R2 para backup | 10 GB free; restore simples | — |
+| MCP para Grok/Cursor | Agente usa deals/histórico sem UI | — |
+| Mediana dos anúncios | outlier não distorce | — |
+| Telegram | grátis, sem aprovação | — |
+| Token único no portal | uso pessoal | mais usuários → Cloudflare Access |
+
+## Segurança
+
+- `.env` nunca vai para o git (`.gitignore`) nem para a imagem (`.dockerignore`).
+- A API atual escuta só em `127.0.0.1`; acesso externo só pelo Tunnel. No alvo, a API pública é o Worker com o mesmo token (`X-Token`).
+- A API é somente leitura (`GET`).
+- Token comparado em tempo constante (`secrets.compare_digest`).
+- Prefira o header `X-Token` ao `?token=`, que fica em logs de proxy.
+- Disparo do runner pelo DO deve usar webhook assinado / secret; MCP `run_hunt_once` gated.

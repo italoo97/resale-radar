@@ -1,0 +1,32 @@
+# Sites monitorados pelo Motor 1.
+# Comece pelo modo jsonld: basta colar URLs de páginas de produto.
+# Use o modo list quando quiser varrer uma página de ofertas/busca inteira.
+
+sites:
+  # ---- Modo jsonld: lê o schema.org/Product da página (funciona na maioria das lojas)
+  - name: minha-lista
+    mode: jsonld
+    enabled: true
+    delay: [3, 8]            # segundos entre páginas (seja gentil com o site)
+    urls:
+      # troque pelos produtos que você quer vigiar
+      - url: https://www.exemplo.com.br/produto/123
+        target_price: 1500   # opcional: alerta direto se cair abaixo disso
+      - https://www.exemplo.com.br/produto/456
+
+  # ---- Modo list: extrai cards de uma página de listagem com seletores CSS
+  # Descubra os seletores no navegador (botão direito > Inspecionar).
+  # Formato do campo: "seletor" (texto) ou "seletor@atributo".
+  - name: loja-exemplo-ofertas
+    mode: list
+    enabled: false
+    delay: [5, 10]
+    urls:
+      - https://www.exemplo.com.br/ofertas
+    item: "article.product-card"
+    wait_for: "article.product-card"
+    fields:
+      title: "h2"
+      price: ".price-current"
+      link: "a@href"
+      image: "img@src"
