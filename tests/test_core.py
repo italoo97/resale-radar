@@ -10,8 +10,10 @@ os.environ.pop("DATABASE_URL", None)
 from app import config, database as db  # noqa: E402
 
 # .env pode ter setdefault'ado DATABASE_URL no import — testes ficam em SQLite.
+config.DB_PATH = os.environ["DB_PATH"]
 config.DATABASE_URL = ""
 os.environ.pop("DATABASE_URL", None)
+db.get_engine(reset=True)
 
 from app.core.matching import same_product, score  # noqa: E402
 from app.core.pricing import evaluate_channel, is_below_normal, parse_brl, worth_it  # noqa: E402
@@ -19,6 +21,21 @@ from app.database.models import Deal, Listing as ListingModel  # noqa: E402
 from app.marketplaces.base import Listing, Marketplace  # noqa: E402
 from app.scraping import run_cycle  # noqa: E402
 from app.scraping.scraper import Scraped, parse_jsonld_blocks  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _isolate_core_db(tmp_path):
+    """Cada teste do módulo em SQLite fresco (evita poluir data/ofertas.db)."""
+    path = str(tmp_path / "core.db")
+    old_path, old_url = config.DB_PATH, config.DATABASE_URL
+    config.DB_PATH = path
+    config.DATABASE_URL = ""
+    os.environ["DB_PATH"] = path
+    os.environ.pop("DATABASE_URL", None)
+    db.get_engine(reset=True)
+    yield
+    config.DB_PATH, config.DATABASE_URL = old_path, old_url
+    db.get_engine(reset=True)
 
 
 @pytest.mark.parametrize("raw,exp", [

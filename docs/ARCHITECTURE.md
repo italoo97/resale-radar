@@ -18,13 +18,13 @@ flowchart LR
     end
     subgraph HOST["Host free com browser<br/>Oracle Always Free ou equiv."]
       RUN["runner Python<br/>Playwright + Motor 1/2"]
-      SQLITE[(SQLite cache)]
+      SQLITE[(SQLite verdade)]
       RUN --> SQLITE
     end
     SITES["Lojas-alvo"] -->|Playwright| RUN
     SITES -.->|fetch JSON-LD só se HTML estático| WH
     DO -->|webhook assinado| RUN
-    RUN -->|upsert| SB[(Supabase<br/>histórico canônico)]
+    RUN -->|upsert (réplica)| SB[(Supabase<br/>leitura)]
     API --> SB
     MCP --> SB
     RUN -->|alerta| TG["Telegram"]
@@ -40,8 +40,8 @@ flowchart LR
 | Fetch JSON-LD | Worker (opcional) | Só HTML/JSON-LD estático suficiente |
 | Scheduler / mutex | Durable Object + Cron | 1 ciclo por vez; APScheduler local só backup |
 | Ops leve | D1 | kv, tokens, locks, deals recentes |
-| Histórico de preços | **Supabase** | Canônico; portal e MCP leem daqui |
-| Cache local do ciclo | SQLite no runner | Como hoje em `data/ofertas.db` |
+| Fonte da verdade | **SQLite no runner** | PKs e writes; catálogo/`price_history`/`deals` |
+| Réplica de leitura | **Supabase** | Portal/API/MCP leem daqui; sync unidirecional |
 | Backups / HTML bruto | R2 | Snapshot SQLite ou export |
 | API + portal | Worker + Pages | Substitui uvicorn exposto |
 | Agente | MCP | Tools para Grok/Cursor |
@@ -85,7 +85,7 @@ flowchart LR
    Sem nenhum marketplace configurado, manda só a queda de preço.
    O mesmo produto só é alertado de novo dentro de `REALERT_HOURS` se o preço cair mais.
 
-Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e para calibrar os parâmetros depois. Após o ciclo, `app.sync.sync_to_supabase` faz upsert do catálogo/`price_history`/`deals` no Supabase (`DATABASE_URL`); SQLite (`DB_PATH`) permanece cache local. CLI: `python -m app.cli sync-supabase`.
+Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e para calibrar os parâmetros depois. O **SQLite do runner é a fonte da verdade**; após o ciclo, `app.sync.sync_to_supabase` espelha catálogo/`price_history`/`deals` no Supabase (`DATABASE_URL`) só como **réplica de leitura** (PKs vêm do SQLite; ninguém escreve direto no Supabase). CLI: `python -m app.cli sync-supabase`.
 
 ## Módulos (pacotes)
 
@@ -148,7 +148,7 @@ erDiagram
 Datas em ISO-8601 UTC (texto). SQL sem recursos específicos do SQLite, salvo `AUTOINCREMENT` e `ON CONFLICT`, que o Postgres (Supabase) também suporta (`SERIAL`/`IDENTITY`).  
 Catálogo: [ADR 002](adr/002-catalogo-via-mcp.md).
 
-**Onde vive no alvo:** schema canônico no Supabase; SQLite espelha no runner; D1 só kv/locks/índice curto — não substitui `price_history`.  
+**Onde vive:** SQLite no runner = verdade; Supabase = réplica de leitura; D1 só kv/locks/índice curto — não substitui `price_history`.  
 Conexão / Alembic / quirks do Session pooler: [SUPABASE.md](SUPABASE.md).  
 Cloudflare Worker: [CLOUDFLARE.md](CLOUDFLARE.md) — API, Cron/DO, Telegram, retenção R2. Backup: [BACKUP.md](BACKUP.md). E2E: [E2E-SMOKE.md](E2E-SMOKE.md).
 
@@ -164,8 +164,7 @@ Cloudflare Worker: [CLOUDFLARE.md](CLOUDFLARE.md) — API, Cron/DO, Telegram, re
 |---|---|---|
 | Híbrido: Playwright no host free; CF para API/orquestração | Workers free não roda Chromium nem jobs longos — [ADR 001](adr/001-arquitetura-hibrida.md) | Browser Rendering pago ou host free inviável |
 | Fetch JSON-LD no Worker só se HTML estático bastar | Evita falso “100% no CF” em lojas JS/anti-bot | Site a site, após smoke |
-| Supabase = histórico canônico; D1 = ops leve | Séries longas e SQL do portal vs limites do D1 free | Volume mínimo extremo |
-| SQLite no runner como cache | Zero ops no ciclo local; sync depois | Vários runners → só Supabase |
+| SQLite = verdade; Supabase = réplica de leitura; D1 = ops leve | Writes no runner; portal lê PostgREST; D1 free limitado | Vários runners → decidir líder / PKs |
 | DO + Cron agenda o hunt; APScheduler só backup | Um agendador de ciclo (ADR 001); backup local separado | — |
 | R2 para backup | 10 GB free; restore simples | — |
 | MCP para Grok/Cursor | Agente usa deals/histórico sem UI | — |

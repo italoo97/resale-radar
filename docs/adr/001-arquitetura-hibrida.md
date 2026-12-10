@@ -19,7 +19,7 @@ Adotar arquitetura **híbrida**:
    - **D1** — kv, tokens, locks e índice leve de deals recentes (não série longa de preços)
    - **R2** — backups (SQLite/export) e HTML bruto opcional
    - **Pages** — front `portal/`
-3. **Supabase (Postgres free)** é o canônico de `products`, `price_history` e `deals` para portal/analytics. SQLite no runner fica como cache local.
+3. **SQLite do runner é a fonte da verdade** (PKs e writes do catálogo/`price_history`/`deals`). **Supabase é réplica de leitura** para portal/API/MCP remoto: sync unidirecional runner → Supabase; ninguém escreve direto no Supabase.
 4. **MCP** (stdio e/ou HTTP no Worker) expõe tools mínimas ao Grok/Cursor (`list_deals`, histórico, `run_hunt_once` guarded, `test_telegram`).
 5. **Fetch JSON-LD no Worker** só quando a página entregar HTML/JSON-LD estático suficiente. Sites JS-heavy, `mode: list` com seletores ou bloqueio anti-bot → Playwright no host com browser.
 6. **Telegram** permanece o canal de alerta (código atual; envio pode migrar para Worker depois).
