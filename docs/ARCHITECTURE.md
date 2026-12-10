@@ -107,31 +107,43 @@ As regras de negócio (`pricing`, `matching`) não acessam rede nem banco, por i
 
 ```mermaid
 erDiagram
-    products ||--o{ price_history : "tem"
-    products ||--o{ deals : "gera"
-    products { int id PK
+    product_classes ||--o{ variations : "tem"
+    variations ||--o{ listings : "anunciada em"
+    listings ||--o{ price_history : "tem"
+    listings ||--o{ deals : "gera"
+    variations ||--o{ deals : "ancora"
+    product_classes { int id PK
+                      text name }
+    variations { int id PK
+                 int class_id FK
+                 text name
+                 text gtin }
+    listings { int id PK
+               int variation_id FK
                text site
                text url UK
                text title
-               text gtin
                real target_price
-               real last_price }
-    price_history { int product_id FK
+               real last_price
+               int enabled }
+    price_history { int listing_id FK
                     real price
                     text seen_at }
-    deals { int product_id FK
+    deals { int listing_id FK
+            int variation_id FK
             real buy_price
             text best_channel
             real market_price
             real profit
             real margin
-            text details "JSON: motivo + todos os canais"
+            text details
             int alerted }
     kv { text key PK
          text value "ex.: token OAuth do ML" }
 ```
 
-Datas em ISO-8601 UTC (texto). SQL sem recursos específicos do SQLite, salvo `AUTOINCREMENT` e `ON CONFLICT`, que o Postgres (Supabase) também suporta (`SERIAL`/`IDENTITY`).
+Datas em ISO-8601 UTC (texto). SQL sem recursos específicos do SQLite, salvo `AUTOINCREMENT` e `ON CONFLICT`, que o Postgres (Supabase) também suporta (`SERIAL`/`IDENTITY`).  
+Catálogo: [ADR 002](adr/002-catalogo-via-mcp.md). `db.init` migra `products` flat legado → class/variation/listing.
 
 **Onde vive no alvo:** schema canônico no Supabase; SQLite espelha no runner; D1 só kv/locks/índice curto — não substitui `price_history`.
 

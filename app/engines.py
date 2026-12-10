@@ -22,16 +22,16 @@ def load_sites(path: str | None = None) -> list[dict]:
 # ---------------- Motor 1 ----------------
 
 def hunt(conn, items: list[Scraped]) -> list[tuple[int, float, str]]:
-    """Registra preços e devolve candidatos (product_id, preço, motivo)."""
+    """Registra preços e devolve candidatos (listing_id, preço, motivo)."""
     candidates = []
     for it in items:
-        pid = db.upsert_product(conn, it.site, it.url, it.title, it.price, it.gtin, it.image, it.target_price)
-        hist = db.history_prices(conn, pid, config.HISTORY_DAYS)
-        db.add_price(conn, pid, it.price)
+        lid = db.upsert_product(conn, it.site, it.url, it.title, it.price, it.gtin, it.image, it.target_price)
+        hist = db.history_prices(conn, lid, config.HISTORY_DAYS)
+        db.add_price(conn, lid, it.price)
         hit, reason = is_below_normal(it.price, hist, config.DROP_PCT,
                                       config.MIN_HISTORY_POINTS, it.target_price)
         if hit:
-            candidates.append((pid, it.price, reason))
+            candidates.append((lid, it.price, reason))
     conn.commit()
     log.info("motor 1: %d itens, %d candidatos", len(items), len(candidates))
     return candidates
@@ -64,26 +64,26 @@ def compare(product, buy_price: float, markets: list[Marketplace]) -> list[Chann
     return sorted(results, key=lambda r: r.profit, reverse=True)
 
 
-def process_candidate(conn, pid: int, buy_price: float, reason: str,
+def process_candidate(conn, listing_id: int, buy_price: float, reason: str,
                       markets: list[Marketplace]) -> bool:
-    product = conn.execute("SELECT * FROM products WHERE id=?", (pid,)).fetchone()
+    product = db.listing_context(conn, listing_id)
     results = compare(product, buy_price, markets)
     best = results[0] if results else None
     good = worth_it(best, config.MIN_MARGIN_PCT, config.MIN_PROFIT)
 
     # Sem marketplace configurado, a própria queda já vale alerta (Motor 1 sozinho).
     # Em ambos os casos, só repete se o preço cair mais dentro de REALERT_HOURS.
-    prev = db.recent_deal(conn, pid, config.REALERT_HOURS)
+    prev = db.recent_deal(conn, listing_id, config.REALERT_HOURS)
     fresh = prev is None or buy_price < prev["buy_price"]
     should_alert = fresh and (good or not markets)
 
-    conn.execute(
-        """INSERT INTO deals(product_id,buy_price,best_channel,market_price,profit,margin,details,alerted,created_at)
-           VALUES(?,?,?,?,?,?,?,?,?)""",
-        (pid, buy_price, best.channel if best else None, best.market_price if best else None,
-         best.profit if best else None, best.margin if best else None,
-         json.dumps({"reason": reason, "channels": [asdict(r) for r in results]}, ensure_ascii=False),
-         1 if should_alert else 0, db.now()))
+    db.insert_deal(
+        conn, listing_id, product["variation_id"], buy_price,
+        best.channel if best else None, best.market_price if best else None,
+        best.profit if best else None, best.margin if best else None,
+        json.dumps({"reason": reason, "channels": [asdict(r) for r in results]}, ensure_ascii=False),
+        1 if should_alert else 0,
+    )
     conn.commit()
 
     if should_alert and good:

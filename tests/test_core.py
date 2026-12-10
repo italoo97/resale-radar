@@ -49,6 +49,85 @@ def test_jsonld():
     assert p == {"title": "Fone X", "price": 199.9, "gtin": "7891234567890", "image": "a.jpg", "available": True}
 
 
+def test_catalog_schema_hierarchy():
+    with db.connect() as conn:
+        db.init(conn)
+        cid = db.create_product_class(conn, "PlayStation 5")
+        v1 = db.create_variation(conn, cid, "800GB", gtin="7891")
+        v2 = db.create_variation(conn, cid, "1TB")
+        l1 = db.create_listing(conn, v1, "amazon", "https://amazon/ps5-800", "PS5 800GB Amazon",
+                               target_price=3500)
+        l2 = db.create_listing(conn, v1, "extra", "https://extra/ps5-800", "PS5 800GB Extra")
+        l3 = db.create_listing(conn, v2, "ml", "https://ml/ps5-1tb", "PS5 1TB ML")
+        db.add_price(conn, l1, 3600)
+        db.add_price(conn, l1, 3400)
+        assert db.history_prices(conn, l1, 30) == [3600, 3400]
+        assert db.history_prices(conn, l2, 30) == []
+        ctx = db.listing_context(conn, l1)
+        assert ctx["class_name"] == "PlayStation 5"
+        assert ctx["variation_name"] == "800GB"
+        assert ctx["gtin"] == "7891"
+        assert conn.execute("SELECT COUNT(*) FROM listings").fetchone()[0] == 3
+        assert conn.execute(
+            "SELECT COUNT(*) FROM listings WHERE variation_id=?", (v1,)
+        ).fetchone()[0] == 2
+
+
+def test_migrate_legacy_products():
+    path = os.path.join(tempfile.mkdtemp(), "legacy.db")
+    import sqlite3
+    raw = sqlite3.connect(path)
+    raw.executescript(
+        """
+        CREATE TABLE products (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            site TEXT NOT NULL, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
+            gtin TEXT, image TEXT, target_price REAL, last_price REAL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE price_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL, price REAL NOT NULL, seen_at TEXT NOT NULL
+        );
+        CREATE TABLE deals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL, buy_price REAL NOT NULL,
+            best_channel TEXT, market_price REAL, profit REAL, margin REAL,
+            details TEXT, alerted INTEGER DEFAULT 0, created_at TEXT NOT NULL
+        );
+        CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT);
+        INSERT INTO products(site,url,title,gtin,image,target_price,last_price,created_at,updated_at)
+        VALUES('loja','https://loja/z','Item Z','123',NULL,100,90,'2020-01-01T00:00:00+00:00','2020-01-02T00:00:00+00:00');
+        INSERT INTO price_history(product_id,price,seen_at) VALUES(1,90,'2020-01-02T00:00:00+00:00');
+        INSERT INTO deals(product_id,buy_price,best_channel,market_price,profit,margin,details,alerted,created_at)
+        VALUES(1,90,'ML',120,10,0.1,'{}',1,'2020-01-02T00:00:00+00:00');
+        """
+    )
+    raw.commit()
+    raw.close()
+
+    old_path = config.DB_PATH
+    config.DB_PATH = path
+    try:
+        with db.connect(path) as conn:
+            db.init(conn)
+            assert db.kv_get(conn, "schema_catalog_v2") == "1"
+            listing = conn.execute("SELECT * FROM listings WHERE url=?", ("https://loja/z",)).fetchone()
+            assert listing is not None
+            assert listing["last_price"] == 90
+            hist = db.history_prices(conn, listing["id"], 3650)
+            assert hist == [90]
+            deal = conn.execute("SELECT * FROM deals WHERE listing_id=?", (listing["id"],)).fetchone()
+            assert deal["best_channel"] == "ML" and deal["alerted"] == 1
+            ctx = db.listing_context(conn, listing["id"])
+            assert ctx["class_name"] == "Item Z" and ctx["variation_name"] == "default"
+            # idempotent
+            db.init(conn)
+            assert conn.execute("SELECT COUNT(*) FROM listings").fetchone()[0] == 1
+    finally:
+        config.DB_PATH = old_path
+
+
 class FakeMarket(Marketplace):
     name = "FakeML"
     fee_pct, fixed_fee = 0.14, 6
@@ -78,6 +157,7 @@ def test_full_cycle(monkeypatch):
     with db.connect() as conn:
         d = conn.execute("SELECT * FROM deals WHERE alerted=1 ORDER BY id LIMIT 1").fetchone()
         assert d["best_channel"] == "FakeML" and d["market_price"] == 300
+        assert d["listing_id"] is not None
 
 
 def test_drop_only_alert_is_deduped(monkeypatch):
@@ -99,4 +179,6 @@ def test_api():
     assert c.get("/api/stats").status_code == 401
     r = c.get("/api/deals", headers={"X-Token": "s3"})
     assert r.status_code == 200 and isinstance(r.json(), list)
+    stats = c.get("/api/stats", headers={"X-Token": "s3"}).json()
+    assert "classes" in stats and "variations" in stats
     assert c.get("/").status_code == 200
