@@ -179,7 +179,9 @@ def _run_alembic_upgrade(engine: Engine, cfg_url: str) -> None:
     tables = set(insp.get_table_names())
     cfg = _alembic_cfg(cfg_url)
     if "alembic_version" not in tables and "product_classes" in tables:
-        command.stamp(cfg, "head")
+        # Catálogo legado sem version table: marca só a baseline e aplica o restante.
+        command.stamp(cfg, "20261210_0001")
+        command.upgrade(cfg, "head")
     else:
         command.upgrade(cfg, "head")
 
