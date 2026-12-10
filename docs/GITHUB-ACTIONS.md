@@ -1,8 +1,9 @@
 # GitHub Actions — CI/CD (resale-radar)
 
 Repo: **https://github.com/italoo97/resale-radar**  
-Remote SSH: `git@github.com:italoo97/resale-radar.git`
+Remote SSH: `git@github.com:italoo97/resale-radar.git`  
 
+Nota: o remoto GitHub está em **object-format=sha256** (vazio assim criado). O clone local foi convertido para sha256 para permitir push; clones novos do GitHub já vêm corretos.
 ## Branch strategy
 
 | Branch | Role |
