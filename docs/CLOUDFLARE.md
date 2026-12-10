@@ -27,8 +27,14 @@ Runner formata o HTML e faz `POST /internal/telegram/alert` (HMAC com `RUNNER_WE
 
 Mesma regra do SQLite local: só reenvia na janela se o **preço caiu**.
 
-No runner: `TELEGRAM_WORKER_URL=https://<worker>/internal/telegram/alert`.  
-Sem URL, fallback envia Telegram direto (dev / `test-telegram`).
+No runner (deploy atual):
+
+```bash
+TELEGRAM_WORKER_URL=https://ofertas.italoo97.workers.dev/internal/telegram/alert
+```
+
+Sem URL, fallback envia Telegram direto (dev / `test-telegram`).  
+Detalhes do deploy live: [DEPLOY-CLOUDFLARE.md](DEPLOY-CLOUDFLARE.md).
 
 ```bash
 npx wrangler secret put TELEGRAM_TOKEN

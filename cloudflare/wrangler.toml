@@ -20,7 +20,7 @@ crons = ["0 * * * *", "15 3 * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "ofertas-ops"
-database_id = "00000000-0000-0000-0000-000000000001"
+database_id = "06a84338-0a9f-48c6-92ca-444a31b865d0"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
@@ -32,6 +32,7 @@ preview_bucket_name = "ofertas-backups-preview"
 name = "SCHEDULER"
 class_name = "CycleScheduler"
 
+# Free plan exige SQLite-backed DO (`new_sqlite_classes`).
 [[migrations]]
 tag = "v1"
-new_classes = ["CycleScheduler"]
+new_sqlite_classes = ["CycleScheduler"]
