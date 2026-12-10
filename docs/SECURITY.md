@@ -10,7 +10,7 @@ Entradas não confiáveis: páginas HTML raspadas (XSS/SSRF via URLs), tools MCP
 - RLS sem policies nas tabelas `public` (service_role ok; anon/authenticated sem acesso).
 - SSRF: `assert_public_http_url` no route Playwright e em `register_listing`; portal só emite `http(s)` hrefs.
 - Logs: erros httpx sem URL/token; Worker responde `upstream_error` genérico.
-- Container uid 1000, `shm_size` no `api`, worker só com env de backup/R2.
+- Runtime uid 1000 (entrypoint root só para `chown` do volume `/app/data`), `shm_size` no `api`, worker só com env de backup/R2.
 - MCP HTTP atrás de Cloudflare Access; aviso se bind off-loopback.
 - Deps pinadas; `cloudflared` com tag fixa.
 
