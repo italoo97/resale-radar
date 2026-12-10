@@ -1,0 +1,91 @@
+{
+  "pass": 11,
+  "fail": 0,
+  "skip": 3,
+  "steps": [
+    {
+      "id": "env-telegram",
+      "title": "TELEGRAM_TOKEN + TELEGRAM_CHAT_ID presentes",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "env-portal",
+      "title": "PORTAL_TOKEN presente",
+      "status": "pass",
+      "detail": "auth portal/API"
+    },
+    {
+      "id": "env-supabase",
+      "title": "DATABASE_URL presente (sync remoto)",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "env-telegram-worker",
+      "title": "TELEGRAM_WORKER_URL (alerta via Worker)",
+      "status": "skip",
+      "detail": "fallback = Telegram direto no runner"
+    },
+    {
+      "id": "env-r2",
+      "title": "Credenciais R2",
+      "status": "skip",
+      "detail": "backup local ainda funciona"
+    },
+    {
+      "id": "mcp-register",
+      "title": "MCP register_* + list_catalog",
+      "status": "pass",
+      "detail": "listing_id=1"
+    },
+    {
+      "id": "runner-cycle",
+      "title": "Runner run_cycle (item injetado)",
+      "status": "pass",
+      "detail": "{'scraped': 1, 'candidates': 1, 'alerts': 1, 'markets': [], 'sync': {'skipped': False, 'counts': {'product_classes': 1, 'variations': 1, 'listings': 1, 'price_history': 1, 'deals': 1, 'kv': 0}}}"
+    },
+    {
+      "id": "sync-supabase",
+      "title": "Sync SQLite → Supabase",
+      "status": "pass",
+      "detail": "counts={'product_classes': 1, 'variations': 1, 'listings': 1, 'price_history': 1, 'deals': 1, 'kv': 0}"
+    },
+    {
+      "id": "telegram",
+      "title": "Telegram send (direto ou Worker)",
+      "status": "pass",
+      "detail": "direct"
+    },
+    {
+      "id": "portal-api",
+      "title": "FastAPI /health + /api/stats (X-Token)",
+      "status": "pass",
+      "detail": ""
+    },
+    {
+      "id": "mcp-list-deals",
+      "title": "MCP tool list_deals",
+      "status": "pass",
+      "detail": "count=1"
+    },
+    {
+      "id": "cron-do",
+      "title": "Cron/DO configurados no código",
+      "status": "pass",
+      "detail": "deploy live NÃO verificado neste smoke"
+    },
+    {
+      "id": "worker-api-live",
+      "title": "Worker Cloudflare deploy + /api/* live",
+      "status": "skip",
+      "detail": "requer wrangler deploy + SUPABASE_URL secrets na conta CF"
+    },
+    {
+      "id": "backup",
+      "title": "Backup snapshot local (+ R2 se creds)",
+      "status": "pass",
+      "detail": "local ok; R2 upload skipped"
+    }
+  ]
+}

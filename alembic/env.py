@@ -1,4 +1,4 @@
-"""Alembic env — URL via DATABASE_URL ou sqlite em DB_PATH."""
+"""Alembic env — respeita URL já setada pelo caller; senão remoto ou SQLite."""
 from __future__ import annotations
 
 from logging.config import fileConfig
@@ -14,8 +14,13 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
-# Remoto (Supabase) se DATABASE_URL set; senão SQLite local.
-config.set_main_option("sqlalchemy.url", remote_database_url() or database_url())
+
+# Placeholder do alembic.ini. Se _alembic_cfg / CLI já definiu outra URL, não sobrescrever
+# (senão init local com DATABASE_URL setado migrava o Postgres e deixava o SQLite vazio).
+_INI_PLACEHOLDER = "sqlite:///data/ofertas.db"
+_current = (config.get_main_option("sqlalchemy.url") or "").strip()
+if not _current or _current == _INI_PLACEHOLDER:
+    config.set_main_option("sqlalchemy.url", remote_database_url() or database_url())
 
 
 def run_migrations_offline() -> None:
