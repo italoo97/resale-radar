@@ -19,3 +19,10 @@ def test_api_401_wrong_token(monkeypatch):
     client = TestClient(app)
     r = client.get("/api/deals", headers={"X-Token": "wrong"})
     assert r.status_code == 401
+
+
+def test_api_ignores_query_token(monkeypatch):
+    monkeypatch.setattr("app.api.deps.config.PORTAL_TOKEN", "expected-secret")
+    client = TestClient(app)
+    r = client.get("/api/deals?token=expected-secret")
+    assert r.status_code == 401

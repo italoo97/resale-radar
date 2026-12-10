@@ -1,5 +1,5 @@
 /**
- * Smoke unitário do auth (sem wrangler).
+ * Auth unitário (sem wrangler).
  * node --test test/auth.test.mjs
  */
 import assert from "node:assert/strict";
@@ -18,9 +18,7 @@ function timingSafeEqual(a, b) {
 function requireToken(request, env) {
   const expected = (env.PORTAL_TOKEN || "").trim();
   if (!expected) return { status: 503 };
-  const header = request.headers.get("X-Token") || "";
-  const query = new URL(request.url).searchParams.get("token") || "";
-  const given = header || query;
+  const given = request.headers.get("X-Token") || request.headers.get("x-token") || "";
   if (!timingSafeEqual(given, expected)) {
     return { status: 401 };
   }
@@ -44,9 +42,9 @@ describe("X-Token auth", () => {
     assert.equal(requireToken(req, { PORTAL_TOKEN: "s3" }), null);
   });
 
-  it("aceita ?token= (removido no item 3)", () => {
+  it("ignora ?token= na query", () => {
     const req = new Request("https://x/api/deals?token=s3");
-    assert.equal(requireToken(req, { PORTAL_TOKEN: "s3" }), null);
+    assert.equal(requireToken(req, { PORTAL_TOKEN: "s3" }).status, 401);
   });
 
   it("rejeita token errado", () => {

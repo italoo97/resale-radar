@@ -1,15 +1,13 @@
 import { json } from "./http";
 import type { Env } from "./env";
 
-/** Valida X-Token (ou ?token=). Sem PORTAL_TOKEN → 503 (nunca aberto). */
+/** Valida header X-Token. Sem PORTAL_TOKEN → 503 (nunca aberto). */
 export function requireToken(request: Request, env: Env): Response | null {
   const expected = (env.PORTAL_TOKEN || "").trim();
   if (!expected) {
     return json({ ok: false, error: "PORTAL_TOKEN não configurado" }, 503);
   }
-  const header = request.headers.get("X-Token") || request.headers.get("x-token") || "";
-  const query = new URL(request.url).searchParams.get("token") || "";
-  const given = header || query;
+  const given = request.headers.get("X-Token") || request.headers.get("x-token") || "";
   if (!timingSafeEqual(given, expected)) {
     return json({ ok: false, error: "token inválido" }, 401);
   }
