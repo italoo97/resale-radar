@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -58,10 +59,27 @@ def write_json_export(dest: Path) -> Path:
     return dest
 
 
+def prune_local_backups(root: Path, *, keep: int | None = None) -> list[str]:
+    """Mantém as `keep` pastas mais recentes em `root`; apaga o resto."""
+    keep_n = keep if keep is not None else config.BACKUP_RETAIN_COUNT
+    keep_n = max(1, int(keep_n))
+    dirs = sorted(
+        (p for p in root.iterdir() if p.is_dir()),
+        key=lambda p: p.name,
+        reverse=True,
+    )
+    removed: list[str] = []
+    for old in dirs[keep_n:]:
+        shutil.rmtree(old)
+        removed.append(old.name)
+    return removed
+
+
 def create_local_snapshot(*, out_root: Path | None = None) -> dict:
     """Cria pasta `backups/<stamp>/` com ofertas.db + catalog.json."""
     ts = stamp()
-    folder = snapshot_dir(out_root) / ts
+    root = snapshot_dir(out_root)
+    folder = root / ts
     folder.mkdir(parents=True, exist_ok=True)
     db_file = copy_sqlite(folder / "ofertas.db")
     json_file = write_json_export(folder / "catalog.json")
@@ -74,4 +92,5 @@ def create_local_snapshot(*, out_root: Path | None = None) -> dict:
         "json_bytes": json_file.stat().st_size,
     }
     (folder / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    meta["pruned"] = prune_local_backups(root)
     return meta

@@ -14,7 +14,7 @@ os.environ.pop("DATABASE_URL", None)
 from app import config, database as db  # noqa: E402
 from app.backup.retention import apply_retention  # noqa: E402
 from app.backup.service import run_backup  # noqa: E402
-from app.backup.snapshot import create_local_snapshot  # noqa: E402
+from app.backup.snapshot import create_local_snapshot, prune_local_backups  # noqa: E402
 from app.backup.upload import r2_configured  # noqa: E402
 
 config.DATABASE_URL = ""
@@ -47,6 +47,18 @@ def test_create_local_snapshot(local_db, tmp_path):
     payload = json.loads(Path(meta["json"]).read_text())
     assert payload["product_classes"][0]["name"] == "BackupClass"
     assert payload["price_history"][0]["price"] == 42
+    assert "kv" in payload
+
+
+def test_prune_local_backups_keeps_newest(tmp_path):
+    root = tmp_path / "backups"
+    for name in ("20200101T000000Z", "20200201T000000Z", "20200301T000000Z"):
+        (root / name).mkdir(parents=True)
+        (root / name / "meta.json").write_text("{}")
+    removed = prune_local_backups(root, keep=2)
+    assert removed == ["20200101T000000Z"]
+    left = sorted(p.name for p in root.iterdir() if p.is_dir())
+    assert left == ["20200201T000000Z", "20200301T000000Z"]
 
 
 def test_run_backup_skips_upload_without_r2(local_db, tmp_path, monkeypatch):
