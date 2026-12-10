@@ -77,7 +77,7 @@ O processo `uvicorn` monta o MCP **streamable-http** em **`/mcp`**, com auth pel
 
 | | |
 |---|---|
-| **URL pública** | `https://ofertas-runner.fly.dev/mcp` |
+| **URL pública** | `https://ofertas-runner.fly.dev/mcp/` (barra final; streamable-http) |
 | **Auth** | `Authorization: Bearer <PORTAL_TOKEN>` **ou** header `X-Token: <PORTAL_TOKEN>` |
 | **Toggle** | `MCP_HTTP=0` desliga o mount (default `1`) |
 
@@ -87,7 +87,7 @@ Não imprima o token. No Fly ele já está em `fly secrets` (`PORTAL_TOKEN`).
 
 1. Abra [grok.com/connectors](https://grok.com/connectors) → **New Connector** → **Custom**.
 2. Transport: **Streamable HTTP**.
-3. Server URL: `https://ofertas-runner.fly.dev/mcp`
+3. Server URL: `https://ofertas-runner.fly.dev/mcp/`
 4. Auth / headers (static bearer ou custom header):
    - `Authorization: Bearer <PORTAL_TOKEN>`
    - (alternativa) `X-Token: <PORTAL_TOKEN>`
@@ -98,14 +98,14 @@ Grok Bot aceita static bearer e custom headers ([docs](https://docs.grok.com/gro
 
 ```toml
 [mcp_servers.ofertas]
-url = "https://ofertas-runner.fly.dev/mcp"
+url = "https://ofertas-runner.fly.dev/mcp/"
 headers = { Authorization = "Bearer ${PORTAL_TOKEN}" }
 ```
 
 Ou:
 
 ```bash
-grok mcp add --transport http ofertas https://ofertas-runner.fly.dev/mcp \
+grok mcp add --transport http ofertas https://ofertas-runner.fly.dev/mcp/ \
   --header "Authorization: Bearer ${PORTAL_TOKEN}"
 ```
 
@@ -114,7 +114,7 @@ grok mcp add --transport http ofertas https://ofertas-runner.fly.dev/mcp \
 ```json
 {
   "type": "mcp",
-  "server_url": "https://ofertas-runner.fly.dev/mcp",
+  "server_url": "https://ofertas-runner.fly.dev/mcp/",
   "server_label": "ofertas",
   "authorization": "<PORTAL_TOKEN>"
 }

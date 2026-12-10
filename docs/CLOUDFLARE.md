@@ -66,7 +66,7 @@ cd cloudflare && npm test
 ## MCP (Grok + Claude)
 
 O protocolo MCP roda no **runner Python**, não no Worker.  
-Grok → `https://ofertas-runner.fly.dev/mcp` (streamable-http + `PORTAL_TOKEN`); Cursor/Claude → stdio. Ver [MCP.md](MCP.md).
+Grok → `https://ofertas-runner.fly.dev/mcp/` (streamable-http + `PORTAL_TOKEN`); Cursor/Claude → stdio. Ver [MCP.md](MCP.md).
 
 ## Backup R2
 
