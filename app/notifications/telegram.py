@@ -1,15 +1,25 @@
-"""Alertas pelo Telegram (grátis). Crie o bot com @BotFather."""
+"""Alertas pelo Telegram. Preferência: Worker Cloudflare; fallback direto."""
+from __future__ import annotations
+
 import logging
 from html import escape
 
 import httpx
 
 from app import config
+from app.notifications.relay import send_via_worker
 
 log = logging.getLogger(__name__)
 
 
-def send(text: str) -> bool:
+def send(text: str, *, listing_id: int | None = None, buy_price: float | None = None) -> bool:
+    """Envia alerta. Com TELEGRAM_WORKER_URL, o Worker faz send + dedupe REALERT_HOURS."""
+    if config.TELEGRAM_WORKER_URL and listing_id is not None and buy_price is not None:
+        return send_via_worker(text, listing_id=listing_id, buy_price=buy_price)
+    return _send_direct(text)
+
+
+def _send_direct(text: str) -> bool:
     if not (config.TELEGRAM_TOKEN and config.TELEGRAM_CHAT_ID):
         log.info("[telegram desativado] %s", text)
         return False

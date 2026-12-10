@@ -1,68 +1,60 @@
-# Cloudflare — Worker + D1 + R2 + DO scheduler + API read-only
+# Cloudflare — Worker + D1 + R2 + DO + Telegram + API read-only
 
 ## Layout
 
 ```
 cloudflare/
-  wrangler.toml              # Cron horário + bindings
+  wrangler.toml
   src/
-    index.ts                 # fetch + scheduled → DO
-    router.ts
-    scheduler/               # CycleScheduler (lock, webhook, hmac)
-    routes/                  # health, deals, products, stats, scheduler
+    index.ts / router.ts
+    scheduler/               # Cron mutex → runner
+    telegram/                # send + dedupe REALERT_HOURS
+    routes/                  # health, deals, products, stats, scheduler, telegram
     supabase/client.ts
-  migrations/0001_init.sql
+  migrations/0001_init.sql   # kv, cycle_locks, deals_recent
+```
+
+## Telegram via Worker
+
+Runner formata o HTML e faz `POST /internal/telegram/alert` (HMAC com `RUNNER_WEBHOOK_SECRET`).
+
+| Passo | Onde |
+|---|---|
+| Payload `{ text, listing_id, buy_price }` | runner (`app/notifications/relay.py`) |
+| Dedupe `REALERT_HOURS` | Worker: D1 `deals_recent` + Supabase `deals` |
+| `sendMessage` | Worker (`TELEGRAM_TOKEN` / `TELEGRAM_CHAT_ID` secrets) |
+| Registro | insert em D1 `deals_recent` |
+
+Mesma regra do SQLite local: só reenvia na janela se o **preço caiu**.
+
+No runner: `TELEGRAM_WORKER_URL=https://<worker>/internal/telegram/alert`.  
+Sem URL, fallback envia Telegram direto (dev / `test-telegram`).
+
+```bash
+npx wrangler secret put TELEGRAM_TOKEN
+npx wrangler secret put TELEGRAM_CHAT_ID
 ```
 
 ## Scheduler (DO + Cron)
 
-| Peça | Papel |
-|---|---|
-| Cron `0 * * * *` | dispara `scheduled()` 1x/hora |
-| DO `CycleScheduler` (nome `global`) | mutex com TTL (`LOCK_TTL_SECONDS`, default 3300) |
-| Webhook assinado | `POST RUNNER_WEBHOOK_URL` com `X-Ofertas-Signature` |
-| Runner | `POST /internal/run-cycle` (FastAPI) verifica HMAC e roda `run_cycle` |
-
-Se o lock estiver ativo, o tick responde `{ skipped: true, reason: "lock_held" }` — **no máximo 1 ciclo por vez**.
-
-### Endpoints do scheduler
+Cron `0 * * * *` → DO `CycleScheduler` (mutex) → webhook `POST /internal/run-cycle` no runner.
 
 | Método | Path | Auth |
 |---|---|---|
 | GET | `/api/scheduler/status` | `X-Token` |
-| POST | `/api/scheduler/tick` | `X-Token` (manual) |
+| POST | `/api/scheduler/tick` | `X-Token` |
 
-### Secrets
+## API read-only
 
-```bash
-npx wrangler secret put RUNNER_WEBHOOK_URL      # https://…/internal/run-cycle
-npx wrangler secret put RUNNER_WEBHOOK_SECRET   # = RUNNER_WEBHOOK_SECRET do .env do runner
-```
-
-APScheduler no `python -m app.cli worker` pode ficar até o Cron/DO estar estável em produção.
-
-## API read-only (Supabase)
-
-| Método | Path | Auth |
-|---|---|---|
-| GET | `/health` | não |
-| GET | `/api/deals` | `X-Token` |
-| GET | `/api/products` | `X-Token` |
-| GET | `/api/products/:id/history` | `X-Token` |
-| GET | `/api/stats` | `X-Token` |
-
-Secrets: `PORTAL_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (ver `.dev.vars.example`).
+`/health`, `/api/deals|products|stats`, `/api/products/:id/history` — ver rotas; auth `X-Token`.
 
 ## Smoke
 
 ```bash
-cd cloudflare
-npm run smoke
-node --test test/*.test.mjs
+cd cloudflare && npm run smoke
 ```
 
-## Fora de escopo (todos seguintes)
+## Fora de escopo
 
-- Telegram via Worker (`telegram-no-worker`)
 - MCP HTTP (`mcp-grok-remote`)
 - Backup R2 (`r2-backup`)

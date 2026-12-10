@@ -17,4 +17,9 @@ export interface Env {
   RUNNER_WEBHOOK_URL?: string;
   /** Segredo HMAC compartilhado com o runner. */
   RUNNER_WEBHOOK_SECRET?: string;
+  /** Horas de dedupe de alerta (default 24). */
+  REALERT_HOURS?: string;
+  /** Bot Telegram (secret) — envio no Worker. */
+  TELEGRAM_TOKEN?: string;
+  TELEGRAM_CHAT_ID?: string;
 }

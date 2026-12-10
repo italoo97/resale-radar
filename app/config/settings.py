@@ -55,9 +55,11 @@ ML_REDIRECT_URI = os.getenv("ML_REDIRECT_URI", "https://localhost/callback")
 SHOPEE_APP_ID = os.getenv("SHOPEE_APP_ID", "")
 SHOPEE_SECRET = os.getenv("SHOPEE_SECRET", "")
 
-# Telegram
+# Telegram (direto no runner = fallback; produção via Worker)
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
+# POST assinado no Worker: https://<worker>/internal/telegram/alert
+TELEGRAM_WORKER_URL = os.getenv("TELEGRAM_WORKER_URL", "")
 
 # Portal
 PORTAL_TOKEN = os.getenv("PORTAL_TOKEN", "")

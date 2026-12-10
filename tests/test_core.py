@@ -134,7 +134,10 @@ class FakeMarket(Marketplace):
 
 def test_full_cycle(monkeypatch):
     sent = []
-    monkeypatch.setattr("app.scraping.compare.notifier.send", lambda t: sent.append(t) or True)
+    monkeypatch.setattr(
+        "app.scraping.compare.notifier.send",
+        lambda t, **kwargs: sent.append(t) or True,
+    )
     monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [FakeMarket()])
     item = lambda p: Scraped("loja", "https://loja/x", "Fone Bluetooth X Pro Preto", p)  # noqa: E731
 
@@ -156,7 +159,10 @@ def test_full_cycle(monkeypatch):
 
 def test_drop_only_alert_is_deduped(monkeypatch):
     sent = []
-    monkeypatch.setattr("app.scraping.compare.notifier.send", lambda t: sent.append(t) or True)
+    monkeypatch.setattr(
+        "app.scraping.compare.notifier.send",
+        lambda t, **kwargs: sent.append(t) or True,
+    )
     monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
     item = lambda p: Scraped("loja", "https://loja/y", "Air Fryer A&B <4L>", p, target_price=300)  # noqa: E731
     assert engines.run_cycle(items=[item(290)])["alerts"] == 1
@@ -219,7 +225,7 @@ def test_cycle_uses_active_listings_not_yaml(monkeypatch):
 
 
 def test_hunt_updates_price_history_for_registered_listing(monkeypatch):
-    monkeypatch.setattr("app.scraping.compare.notifier.send", lambda t: True)
+    monkeypatch.setattr("app.scraping.compare.notifier.send", lambda t, **kwargs: True)
     monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
 
     def body():

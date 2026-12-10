@@ -59,7 +59,15 @@ def process_candidate(conn, listing_id: int, buy_price: float, reason: str,
     conn.commit()
 
     if should_alert and good:
-        notifier.send(notifier.format_deal(product, buy_price, reason, best, results[1:]))
+        notifier.send(
+            notifier.format_deal(product, buy_price, reason, best, results[1:]),
+            listing_id=listing_id,
+            buy_price=buy_price,
+        )
     elif should_alert:
-        notifier.send(notifier.format_drop(product, buy_price, reason))
+        notifier.send(
+            notifier.format_drop(product, buy_price, reason),
+            listing_id=listing_id,
+            buy_price=buy_price,
+        )
     return should_alert

@@ -7,8 +7,9 @@ workers_dev = true
 
 [vars]
 SERVICE = "ofertas"
-STAGE = "do-scheduler"
+STAGE = "telegram-worker"
 LOCK_TTL_SECONDS = "3300"
+REALERT_HOURS = "24"
 
 # 1x por hora — alinhado a HUNT_INTERVAL_MIN=60; DO garante no máx. 1 ciclo.
 [triggers]
