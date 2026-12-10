@@ -12,9 +12,15 @@ app/mcp/
   schemas.py      # TypedDicts de resposta
   service.py      # lógica de catálogo (sem protocolo)
   tools/
-    catalog.py    # wrappers @tool
+    __init__.py                 # TOOL_PACKAGES + register_all
+    register_product_class/     # uma pasta por tool
+    register_variation/
+    register_listing/
+    list_catalog/
   __main__.py     # python -m app.mcp
 ```
+
+Nova tool: crie `app/mcp/tools/<nome>/__init__.py` com `register(server)` e acrescente o nome em `TOOL_PACKAGES`.
 
 ## Rodar
 
