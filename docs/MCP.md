@@ -20,7 +20,7 @@ app/mcp/
   __main__.py     # python -m app.mcp
 ```
 
-Nova tool: crie `app/mcp/tools/<nome>/__init__.py` com `register(server)` e acrescente o nome em `TOOL_PACKAGES`.
+Nova tool: pasta `app/mcp/tools/<nome>/` com `handler.py` + `register.py` (`__init__.py` só reexporta); acrescente o nome em `TOOL_PACKAGES`.
 
 ## Rodar
 
