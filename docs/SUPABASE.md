@@ -44,7 +44,21 @@ python -c "from app.database.session import upgrade_to_head; upgrade_to_head()"
 | `DB_PATH` | Cache local do runner (sempre SQLite) |
 | `DATABASE_URL` | Canônico remoto (Supabase). Vazio = sync off |
 
-O ciclo e o MCP escrevem no SQLite. Após o ciclo (ou `python -m app.cli sync-supabase`), `app.sync.sync_to_supabase` faz upsert de `product_classes`, `variations`, `listings`, `price_history`, `deals` e `kv` no Postgres, preservando IDs.
+O ciclo e o MCP escrevem no SQLite. Após o ciclo (ou `python -m app.cli sync-supabase`), `app.sync.sync_to_supabase` faz upsert de `product_classes`, `variations`, `listings`, `price_history` e `deals` no Postgres, preservando IDs.
+
+## Row Level Security (RLS)
+
+Migração `20261210_0002` habilita RLS nas tabelas públicas (sem policies). Com isso, `anon` / `authenticated` não leem nem escrevem; a `service_role` do Worker continua (bypassa RLS).
+
+Conferir que a anon key **não** devolve dados:
+
+```bash
+curl -sS "$SUPABASE_URL/rest/v1/listings?select=id" \
+  -H "apikey: $SUPABASE_ANON_KEY" \
+  -H "Authorization: Bearer $SUPABASE_ANON_KEY"
+```
+
+Tem que devolver `[]` ou erro de permissão — **nunca** linhas reais. (Não rode `alembic upgrade` contra produção a partir deste agente; aplique a migração no seu fluxo habitual.)
 
 ```bash
 python -m app.cli sync-supabase
