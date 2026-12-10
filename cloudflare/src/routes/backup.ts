@@ -16,7 +16,7 @@ export async function handleBackupRetain(request: Request, env: Env): Promise<Re
     return json({ ok: false, error: "assinatura inválida" }, 401);
   }
   const result = await applyR2Retention(env);
-  return json({ ok: true, ...result });
+  return json(result);
 }
 
 export async function runBackupRetention(env: Env) {
