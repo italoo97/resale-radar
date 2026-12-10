@@ -1,12 +1,31 @@
 """Lógica de negócio do catálogo MCP (sem protocolo MCP)."""
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
 from app import database as db
 from app.database.models import ProductClass, Variation
 from app.mcp.schemas import CatalogOut, ListingOut, ProductClassOut, VariationOut
+
+log = logging.getLogger(__name__)
+
+
+def _sync_catalog_after_write() -> None:
+    """Espelha SQLite → Supabase após register_* (no-op se DATABASE_URL vazio)."""
+    try:
+        from app.sync import sync_to_supabase
+
+        summary = sync_to_supabase(ensure_remote_schema=True)
+        if summary.get("skipped"):
+            log.debug("mcp catalog sync skipped: %s", summary.get("reason"))
+        else:
+            log.info("mcp catalog sync: %s", summary.get("counts"))
+    except Exception:
+        # SQLite já commitou; não falha o register — loga para ops.
+        log.exception("mcp catalog sync failed after register")
 
 
 def register_product_class(name: str) -> ProductClassOut:
@@ -16,7 +35,9 @@ def register_product_class(name: str) -> ProductClassOut:
     with db.connect() as session:
         db.init(session)
         cid = db.create_product_class(session, name)
-        return {"id": cid, "name": name, "type": "product_class"}
+        out: ProductClassOut = {"id": cid, "name": name, "type": "product_class"}
+    _sync_catalog_after_write()
+    return out
 
 
 def register_variation(
@@ -31,7 +52,7 @@ def register_variation(
         if not pc:
             raise ValueError(f"product_class id={class_id} não encontrado")
         vid = db.create_variation(session, class_id, name, gtin)
-        return {
+        out: VariationOut = {
             "id": vid,
             "class_id": class_id,
             "class_name": pc.name,
@@ -39,6 +60,8 @@ def register_variation(
             "gtin": gtin,
             "type": "variation",
         }
+    _sync_catalog_after_write()
+    return out
 
 
 def register_listing(
@@ -69,7 +92,7 @@ def register_listing(
         lid = db.create_listing(
             session, variation_id, site, url, title, image, target_price, enabled
         )
-        return {
+        out: ListingOut = {
             "id": lid,
             "variation_id": variation_id,
             "variation_name": var.name,
@@ -81,6 +104,8 @@ def register_listing(
             "enabled": enabled,
             "type": "listing",
         }
+    _sync_catalog_after_write()
+    return out
 
 
 def list_catalog(class_id: int | None = None) -> CatalogOut:

@@ -37,7 +37,15 @@ def _public_dns(monkeypatch):
     )
 
 
-def test_register_and_list_catalog():
+def test_register_and_list_catalog(monkeypatch):
+    sync_calls: list[dict] = []
+
+    def _fake_sync(*, ensure_remote_schema: bool = True):
+        sync_calls.append({"ensure_remote_schema": ensure_remote_schema})
+        return {"skipped": True, "reason": "test"}
+
+    monkeypatch.setattr("app.sync.sync_to_supabase", _fake_sync)
+
     c = register_product_class("PlayStation 5")
     assert c["id"] and c["name"] == "PlayStation 5"
     v = register_variation(c["id"], "1TB", gtin="789")
@@ -47,6 +55,7 @@ def test_register_and_list_catalog():
         target_price=4000.0,
     )
     assert l["url"].endswith("ps5-1tb") and l["variation_id"] == v["id"]
+    assert len(sync_calls) == 3  # class + variation + listing
 
     tree = list_catalog()
     assert tree["count_classes"] == 1

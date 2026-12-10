@@ -31,9 +31,9 @@ app/mcp/
 
 | Tool | Papel |
 |---|---|
-| `register_product_class` | cria classe |
-| `register_variation` | variação (+ gtin?) |
-| `register_listing` | URL/loja a monitorar |
+| `register_product_class` | cria classe + sync SQLite→Supabase |
+| `register_variation` | variação (+ gtin?) + sync |
+| `register_listing` | URL/loja a monitorar + sync |
 | `list_catalog` | árvore class → variation → listing |
 | `list_deals` | deals (alertados por padrão) |
 | `get_listing_history` | histórico por `listing_id` |
