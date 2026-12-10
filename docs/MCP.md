@@ -29,16 +29,34 @@ app/mcp/
 
 ## Tools
 
-| Tool | Papel |
-|---|---|
-| `register_product_class` | cria classe + sync SQLite→Supabase |
-| `register_variation` | variação (+ gtin?) + sync |
-| `register_listing` | URL/loja a monitorar + sync |
-| `list_catalog` | árvore class → variation → listing |
-| `list_deals` | deals (alertados por padrão) |
-| `get_listing_history` | histórico por `listing_id` |
-| `run_hunt_once` | **guarded**: `MCP_ALLOW_HUNT=1` **e** `confirm=true` |
-| `test_telegram` | smoke do canal de alertas |
+Modelo: **produto → variação (uma loja + link + último preço) → histórico**.
+
+| Tool | Tipo | Papel |
+|---|---|---|
+| `register_product` | escrita | produto principal; idempotente por nome (ignora maiúsculas/acentos) |
+| `register_variation` | escrita | variação numa loja: nome, URL pública, GTIN e preço-alvo opcionais; idempotente pela URL |
+| `update_variation` | escrita | preço-alvo, ligar/desligar, arquivar (sem apagar histórico) |
+| `search_catalog` | leitura | texto, GTIN, URL ou loja; paginado |
+| `list_catalog` | leitura | produtos com variações; paginado |
+| `list_deals` | leitura | oportunidades com preço normal/mínimo/mercado e revenda; `format=json\|toon\|csv` |
+| `get_price_history` | leitura | histórico + `verdict` (mínima histórica, abaixo do normal/mercado, **promoção falsa**…); `format` |
+| `run_hunt_once` | ops | **guarded**: `MCP_ALLOW_HUNT=1` **e** `confirm=true`; erro `busy` se já houver ciclo |
+| `test_telegram` | ops | smoke do canal de alertas |
+
+### Contrato
+
+- Toda tool declara `outputSchema` e devolve `structuredContent` (JSON). Dinheiro em **reais**, datas ISO-8601 UTC.
+- Erros esperados chegam ao modelo como `isError` com JSON `{"code", "message", "hint"}`.
+  Códigos: `not_found`, `duplicate`, `invalid_argument`, `forbidden`, `confirm_required`, `busy`, `upstream_error`.
+- Listas: `limit` (máx. 200) + `cursor`; a resposta traz `next_cursor` (null na última página).
+- `format=toon|csv` muda **só o texto** (economiza tokens em listas grandes); o `structuredContent` continua JSON.
+- Escritas registram o autor (`created_by`/`updated_by` = `mcp:<client_id>`).
+
+### Criar uma tool nova
+
+1. Arquivo `app/mcp/tools/<nome>.py` com `register(server)` (descoberta automática).
+2. Anote o retorno com um TypedDict de `app/mcp/schemas.py` (vira `outputSchema`) e passe `title` + `annotations`.
+3. Lógica em `service.py`/`ops.py`; falhas esperadas com `contract.fail(code, message, hint=...)`.
 
 ## Stdio — Claude / Cursor
 

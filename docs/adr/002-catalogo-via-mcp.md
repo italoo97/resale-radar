@@ -35,3 +35,5 @@ O MVP usa `config/sites.yaml` como lista de URLs para o Motor 1. O usuário reje
 
 - DDL final (nomes de colunas, soft-delete, GTIN na variação vs listing).
 - Implementação do servidor MCP e da migration — todos seguintes do plano.
+
+> **Atualização (2026-12-11):** o catálogo virou produto → variação (loja + link + último preço) → histórico, e as tools mudaram (`register_product`, `register_variation`, ...). Ver [SDD-001](../sdd/SDD-001-dados-e-mcp.md).

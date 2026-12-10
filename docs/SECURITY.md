@@ -8,7 +8,7 @@ Entradas não confiáveis: páginas HTML raspadas (XSS/SSRF via URLs), tools MCP
 
 - Auth: `PORTAL_TOKEN` / `RUNNER_WEBHOOK_SECRET` ausentes → 503 (nunca aberto); token só no header `X-Token`.
 - RLS sem policies nas tabelas `public` (service_role ok; anon/authenticated sem acesso).
-- SSRF: `assert_public_http_url` no route Playwright e em `register_listing`; portal só emite `http(s)` hrefs.
+- SSRF: `assert_public_http_url` no route Playwright e em `register_variation`; portal só emite `http(s)` hrefs.
 - Logs: erros httpx sem URL/token; Worker responde `upstream_error` genérico.
 - Runtime uid 1000 (entrypoint root só para `chown` do volume `/app/data`), `shm_size` no `api`, worker só com env de backup/R2.
 - MCP HTTP atrás de Cloudflare Access; aviso se bind off-loopback.
