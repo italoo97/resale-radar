@@ -41,7 +41,7 @@ def _advance_watermarks(session, payload: dict[str, list[dict]]) -> None:
 
 
 def sync_to_supabase(*, ensure_remote_schema: bool = True) -> dict:
-    """Upsert catálogo / price_history / deals / kv no remoto.
+    """Upsert catálogo / price_history / deals no remoto (sem `kv`).
 
     `price_history` e `deals` são incrementais (`id > sync_wm_*` no kv local).
     Sem `DATABASE_URL`: no-op `{skipped: true}`.

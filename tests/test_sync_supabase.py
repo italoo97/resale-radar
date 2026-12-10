@@ -51,12 +51,13 @@ def test_export_and_upsert_to_second_sqlite(local_db, tmp_path):
         db.add_price(session, lid, 3900)
         db.add_price(session, lid, 3500)
         db.insert_deal(session, lid, vid, 3500, "FakeML", 4200, 500, 0.2, "{}", 1)
-        db.kv_set(session, "flag", "1")
+        db.kv_set(session, "ml_token", "secret-should-not-sync")
         payload = export_catalog(session)
 
     assert len(payload["product_classes"]) == 1
     assert len(payload["price_history"]) == 2
     assert len(payload["deals"]) == 1
+    assert "kv" not in payload
 
     remote_path = str(tmp_path / "remote.db")
     eng = create_engine(f"sqlite:///{remote_path}", future=True)

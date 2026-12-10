@@ -22,14 +22,16 @@ def export_catalog(
     session: Session,
     *,
     after_ids: dict[str, int] | None = None,
+    include_kv: bool = False,
 ) -> dict[str, list[dict]]:
-    """Snapshot do catálogo + deals + kv (ordem de FK).
+    """Snapshot do catálogo + deals (ordem de FK).
 
     `after_ids` (ex.: `{"price_history": 10}`) restringe tabelas append-only
-    a `id > watermark`.
+    a `id > watermark`. `kv` (tokens OAuth) só entra com `include_kv=True`
+    (backup local/R2); o sync para Supabase nunca exporta `kv`.
     """
     after = after_ids or {}
-    return {
+    payload = {
         "product_classes": _rows(session, ProductClass),
         "variations": _rows(session, Variation),
         "listings": _rows(session, Listing),
@@ -37,5 +39,7 @@ def export_catalog(
             session, PriceHistory, after_id=after.get("price_history")
         ),
         "deals": _rows(session, Deal, after_id=after.get("deals")),
-        "kv": _rows(session, Kv),
     }
+    if include_kv:
+        payload["kv"] = _rows(session, Kv)
+    return payload

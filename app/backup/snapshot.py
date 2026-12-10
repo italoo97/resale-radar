@@ -46,7 +46,7 @@ def write_json_export(dest: Path) -> Path:
     session = SessionLocal()
     try:
         init(session)
-        payload = export_catalog(session)
+        payload = export_catalog(session, include_kv=True)
         session.commit()
     except Exception:
         session.rollback()
