@@ -7,4 +7,5 @@ rapidfuzz>=3.9
 pyyaml>=6.0
 sqlalchemy>=2.0
 alembic>=1.14
+mcp>=1.6
 pytest>=8.0

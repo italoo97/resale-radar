@@ -2,7 +2,7 @@
 
 Monitora lojas, detecta preços abaixo do normal e compara com Mercado Livre e Shopee para dizer se vale a pena revender. Os alertas chegam no Telegram. Roda de graça na Oracle Always Free.
 
-📐 [Arquitetura](docs/ARCHITECTURE.md) · 🗺️ [Roadmap](docs/ROADMAP.md)
+📐 [Arquitetura](docs/ARCHITECTURE.md) · 🗺️ [Roadmap](docs/ROADMAP.md) · 🔌 [MCP catálogo](docs/MCP.md)
 
 Dois motores:
 - **Motor 1 (caçador)** visita os sites que você listar em `config/sites.yaml`, guarda o histórico de preços e marca como candidato o produto que cair X% abaixo da média dele (ou abaixo de um preço-alvo).

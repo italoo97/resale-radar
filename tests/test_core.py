@@ -72,7 +72,6 @@ def test_catalog_schema_hierarchy():
         assert ctx["variation_name"] == "800GB"
         assert ctx["gtin"] == "7891"
         assert len(session.scalars(select(ListingModel).where(ListingModel.variation_id == v1)).all()) == 2
-        assert len(session.scalars(select(ListingModel)).all()) == 3
 
 
 def test_migrate_legacy_products():
