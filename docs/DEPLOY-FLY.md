@@ -85,7 +85,7 @@ Resposta esperada do webhook: **202** `accepted` (ciclo em background) ou **409*
 ## VM / Chromium
 
 - `shared-cpu-2x` · **2048 MB** (Playwright)
-- Args Chromium: `--no-sandbox` + `--disable-dev-shm-usage` (`app/scraping/browser.py`)
+- Chromium: `chromium_sandbox=False` (não-root); `shm_size` no compose/`fly` via volume/RAM adequado (`app/scraping/browser.py`)
 - `auto_stop_machines = "off"` — o Cron da CF precisa achar o runner acordado
 
 ## Local vs Fly
