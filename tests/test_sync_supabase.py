@@ -117,3 +117,67 @@ def test_sync_to_supabase_with_sqlite_remote(local_db, tmp_path, monkeypatch):
         assert s.scalar(select(func.count()).select_from(Listing)) == 1
         assert s.scalar(select(func.count()).select_from(PriceHistory)) == 1
     eng.dispose()
+
+
+def _patch_remote(monkeypatch, remote_url: str):
+    monkeypatch.setattr(config, "DATABASE_URL", remote_url)
+    monkeypatch.setattr(
+        "app.database.session.remote_database_url",
+        lambda: remote_url,
+    )
+    db.get_remote_engine(reset=True)
+
+
+def test_sync_batches_all_price_history(local_db, tmp_path, monkeypatch):
+    remote_url = f"sqlite:///{tmp_path / 'remote.db'}"
+    _patch_remote(monkeypatch, remote_url)
+    monkeypatch.setattr("app.sync.upsert.BATCH_SIZE", 2)
+
+    with db.connect() as session:
+        cid = db.create_product_class(session, "Batch")
+        vid = db.create_variation(session, cid, "default")
+        lid = db.create_listing(session, vid, "loja", "https://loja/batch", "B")
+        for price in (10, 20, 30, 40, 50):
+            db.add_price(session, lid, price)
+
+    summary = sync_to_supabase(ensure_remote_schema=True)
+    assert summary["counts"]["price_history"] == 5
+
+    eng = create_engine(remote_url, future=True)
+    from sqlalchemy.orm import Session
+
+    with Session(eng) as s:
+        assert s.scalar(select(func.count()).select_from(PriceHistory)) == 5
+    eng.dispose()
+
+
+def test_second_sync_skips_already_sent_history(local_db, tmp_path, monkeypatch):
+    remote_url = f"sqlite:///{tmp_path / 'remote.db'}"
+    _patch_remote(monkeypatch, remote_url)
+
+    with db.connect() as session:
+        cid = db.create_product_class(session, "WM")
+        vid = db.create_variation(session, cid, "default")
+        lid = db.create_listing(session, vid, "loja", "https://loja/wm", "W")
+        db.add_price(session, lid, 11)
+        db.add_price(session, lid, 12)
+
+    first = sync_to_supabase(ensure_remote_schema=True)
+    assert first["counts"]["price_history"] == 2
+
+    second = sync_to_supabase(ensure_remote_schema=False)
+    assert second["counts"]["price_history"] == 0
+    assert second["counts"]["listings"] == 1
+
+    with db.connect() as session:
+        db.add_price(session, int(lid), 13)
+
+    third = sync_to_supabase(ensure_remote_schema=False)
+    assert third["counts"]["price_history"] == 1
+
+    eng = create_engine(remote_url, future=True)
+    from sqlalchemy.orm import Session
+
+    with Session(eng) as s:
+        assert s.scalar(select(func.count()).select_from(PriceHistory)) == 3
+    eng.dispose()

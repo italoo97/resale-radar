@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.database.models import Deal, Kv, Listing, PriceHistory, ProductClass, Variation
 
+BATCH_SIZE = 500
+
 _TABLES = (
     ("product_classes", ProductClass, ("id",)),
     ("variations", Variation, ("id",)),
@@ -16,26 +18,35 @@ _TABLES = (
 )
 
 
+def _chunks(rows: list[dict], size: int):
+    for i in range(0, len(rows), size):
+        yield rows[i : i + size]
+
+
 def _upsert_pg(session: Session, model, rows: list[dict], pk: tuple[str, ...]) -> int:
     if not rows:
         return 0
     table = model.__table__
     update_cols = [c.name for c in table.columns if c.name not in pk]
-    stmt = pg_insert(table).values(rows)
-    if update_cols:
-        stmt = stmt.on_conflict_do_update(
-            index_elements=list(pk),
-            set_={col: stmt.excluded[col] for col in update_cols},
-        )
-    else:
-        stmt = stmt.on_conflict_do_nothing(index_elements=list(pk))
-    session.execute(stmt)
-    return len(rows)
+    total = 0
+    for chunk in _chunks(rows, BATCH_SIZE):
+        stmt = pg_insert(table).values(chunk)
+        if update_cols:
+            stmt = stmt.on_conflict_do_update(
+                index_elements=list(pk),
+                set_={col: stmt.excluded[col] for col in update_cols},
+            )
+        else:
+            stmt = stmt.on_conflict_do_nothing(index_elements=list(pk))
+        session.execute(stmt)
+        total += len(chunk)
+    return total
 
 
 def _upsert_merge(session: Session, model, rows: list[dict]) -> int:
-    for row in rows:
-        session.merge(model(**row))
+    for chunk in _chunks(rows, BATCH_SIZE):
+        for row in chunk:
+            session.merge(model(**row))
     return len(rows)
 
 

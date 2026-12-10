@@ -7,21 +7,35 @@ from sqlalchemy.orm import Session
 from app.database.models import Deal, Kv, Listing, PriceHistory, ProductClass, Variation
 
 
-def _rows(session: Session, model) -> list[dict]:
+def _rows(session: Session, model, *, after_id: int | None = None) -> list[dict]:
     pk = next(iter(model.__table__.primary_key.columns))
+    stmt = select(model).order_by(pk)
+    if after_id is not None:
+        stmt = stmt.where(pk > after_id)
     out: list[dict] = []
-    for obj in session.scalars(select(model).order_by(pk)).all():
+    for obj in session.scalars(stmt).all():
         out.append({c.name: getattr(obj, c.name) for c in model.__table__.columns})
     return out
 
 
-def export_catalog(session: Session) -> dict[str, list[dict]]:
-    """Snapshot completo do catálogo + deals + kv (ordem de FK)."""
+def export_catalog(
+    session: Session,
+    *,
+    after_ids: dict[str, int] | None = None,
+) -> dict[str, list[dict]]:
+    """Snapshot do catálogo + deals + kv (ordem de FK).
+
+    `after_ids` (ex.: `{"price_history": 10}`) restringe tabelas append-only
+    a `id > watermark`.
+    """
+    after = after_ids or {}
     return {
         "product_classes": _rows(session, ProductClass),
         "variations": _rows(session, Variation),
         "listings": _rows(session, Listing),
-        "price_history": _rows(session, PriceHistory),
-        "deals": _rows(session, Deal),
+        "price_history": _rows(
+            session, PriceHistory, after_id=after.get("price_history")
+        ),
+        "deals": _rows(session, Deal, after_id=after.get("deals")),
         "kv": _rows(session, Kv),
     }
