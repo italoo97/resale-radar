@@ -12,7 +12,6 @@ import os
 import secrets
 import time
 from collections import deque
-from urllib.parse import urlparse
 from typing import Any
 
 from pydantic import AnyHttpUrl, AnyUrl
@@ -42,20 +41,15 @@ MAX_CLIENTS = int(os.getenv("MCP_MAX_CLIENTS", "20"))  # teto do DCR aberto
 LOGIN_MAX_ATTEMPTS = 5     # por IP
 LOGIN_WINDOW_S = 900       # 15 min
 
-def login_headers(redirect_uri: str) -> dict[str, str]:
+def login_headers() -> dict[str, str]:
     """Página de login sem script nenhum: CSP fecha qualquer XSS residual.
 
-    `form-action` também vale para o redirect que vem depois do POST (Chrome), então
-    precisa liberar a origem do `redirect_uri` do cliente (ex.: https://grok.com).
-    Esse redirect_uri já foi validado pelo /authorize contra o cadastro do cliente.
+    Sem `form-action` de propósito: Safari e Chrome aplicam essa regra também aos redirects
+    depois do POST (nosso 302 → grok.com → 308 → grok.com), e bloqueavam o retorno ao Grok.
+    Com `default-src 'none'` (zero script) e o `state` escapado, ela não protegia nada a mais.
     """
-    parsed = urlparse(redirect_uri)
-    target = f" {parsed.scheme}://{parsed.netloc}" if parsed.scheme in ("http", "https") and parsed.netloc else ""
     return {
-        "Content-Security-Policy": (
-            "default-src 'none'; style-src 'unsafe-inline'; "
-            f"form-action 'self'{target}; frame-ancestors 'none'"
-        ),
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
         "X-Frame-Options": "DENY",
         "Referrer-Policy": "no-referrer",
         "Cache-Control": "no-store",
@@ -98,6 +92,7 @@ class OfertasOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, R
         self.refresh_tokens: dict[str, RefreshToken] = {}
         self.state_mapping: dict[str, dict[str, str | None]] = {}
         self._state_created: dict[str, float] = {}
+        self._state_done: dict[str, float] = {}  # states já usados com sucesso (clique duplo)
         # ponytail: estado e rate limit em memória — vale para uma máquina Fly só.
         self._login_failures: dict[str, deque[float]] = {}
         self._register_grok_client()
@@ -192,8 +187,7 @@ class OfertasOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, R
   </form>
 </body>
 </html>"""
-        redirect_uri = self.state_mapping[state].get("redirect_uri") or ""
-        return HTMLResponse(content=page, headers=login_headers(redirect_uri))
+        return HTMLResponse(content=page, headers=login_headers())
 
     async def handle_login_callback(self, request: Request) -> Response:
         form = await request.form()
@@ -212,6 +206,8 @@ class OfertasOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, R
         self._prune_states()
         state_data = self.state_mapping.get(state)
         if not state_data:
+            if time.time() - self._state_done.get(state, 0) < STATE_TTL_S:
+                raise HTTPException(409, "Este login já foi autorizado. Volte para o Grok; não precisa clicar de novo.")
             raise HTTPException(400, "Invalid or expired state")
 
         expected = oauth_login_secret()
@@ -244,6 +240,9 @@ class OfertasOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, R
         )
         del self.state_mapping[state]
         self._state_created.pop(state, None)
+        now = time.time()
+        self._state_done = {k: t for k, t in self._state_done.items() if now - t < STATE_TTL_S}
+        self._state_done[state] = now
         self._login_failures.pop(ip, None)
         return construct_redirect_uri(redirect_uri, code=new_code, state=state)
 
