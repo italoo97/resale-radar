@@ -117,8 +117,8 @@ def test_oauth_login_page_escapes_state_and_sets_csp(client):
     assert "&lt;script&gt;" in r.text
     csp = r.headers["content-security-policy"]
     assert "default-src 'none'" in csp
-    # o redirect pós-login vai para o Grok: form-action precisa liberar essa origem
-    assert "form-action 'self' https://grok.com;" in csp
+    # sem form-action: Safari/Chrome bloqueariam o redirect pós-login para o Grok
+    assert "form-action" not in csp
 
 
 def test_oauth_login_success_redirects_to_client(client, monkeypatch):
@@ -128,6 +128,9 @@ def test_oauth_login_success_redirects_to_client(client, monkeypatch):
                     follow_redirects=False)
     assert r.status_code == 302
     assert r.headers["location"].startswith("https://grok.com/connectors-oauth-exchange-code/?code=")
+    # clique duplo: mensagem clara em vez de "Invalid or expired state"
+    again = client.post("/login", data={"state": "st-ok", "password": "right-password"})
+    assert again.status_code == 409 and "já foi autorizado" in again.text
 
 
 def test_oauth_login_503_without_dedicated_password(client, monkeypatch):
