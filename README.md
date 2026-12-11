@@ -46,10 +46,9 @@ O Motor 1 precisa de pelo menos 3 coletas (`MIN_HISTORY_POINTS`) para saber o qu
 3. Teste com `python -m app.cli test-telegram`.
 
 **Mercado Livre**
-1. Crie uma aplicação em developers.mercadolivre.com.br. A redirect URI pode ser `https://localhost/callback`.
-2. Coloque `ML_CLIENT_ID` e `ML_CLIENT_SECRET` no `.env`.
-3. Rode `python -m app.cli ml-auth`, abra o link, autorize e cole o `code` da URL de retorno (a página vai dar erro, mas o code está na barra de endereço).
-4. Teste com `python -m app.cli test-market "air fryer 4l"`.
+1. Crie uma aplicação em developers.mercadolivre.com.br (a redirect URI pode ser `https://localhost/callback`; ela não é usada).
+2. Coloque `ML_CLIENT_ID` e `ML_CLIENT_SECRET` no `.env` (no Fly: `fly secrets set`). Não precisa autorizar usuário: o sistema usa `client_credentials` e consulta o **catálogo** (`/products/search` → `/products/{id}/items`), porque a busca pública `/sites/MLB/search` está fechada para apps de terceiros.
+3. Teste com `python -m app.cli test-market 7891000100103` (GTIN) ou `test-market "air fryer 4l"`.
 
 **Shopee Afiliados**: peça acesso em affiliate.shopee.com.br. A aprovação é manual e pode levar alguns dias, então peça logo. Depois copie o App ID e o Secret da seção Open API. Se a busca vier vazia, confira os nomes dos campos do `productOfferV2` na doc do painel e ajuste a `QUERY` em `marketplaces/shopee.py`.
 
@@ -78,7 +77,6 @@ Mantenha o intervalo do Cron gentil (60 min ou mais) e respeite os termos de uso
    sudo chown -R 1000:1000 data
    docker compose up -d --build
    docker compose logs -f worker
-   docker compose run --rm api python -m app.cli ml-auth   # 1ª vez
    ```
 3. A API só escuta em `127.0.0.1:8000`, então não precisa abrir porta no firewall da Oracle.
 

@@ -10,7 +10,7 @@ class TikTokShop(Marketplace):
 
 
 def all_marketplaces(conn) -> list[Marketplace]:
-    return [m for m in (MercadoLivre(conn), Shopee(), TikTokShop()) if m.enabled()]
+    return [m for m in (MercadoLivre(), Shopee(), TikTokShop()) if m.enabled()]
 
 
 __all__ = ["Listing", "Marketplace", "MercadoLivre", "Shopee", "TikTokShop", "all_marketplaces"]

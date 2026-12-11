@@ -19,8 +19,7 @@ Entradas não confiáveis: páginas HTML raspadas (XSS/SSRF via URLs), tools MCP
 ## Riscos aceitos
 
 - **HMAC sem nonce** — janela de 5 min; dedupe + lock limitam replay útil.
-- **OAuth ML sem `state`** — fluxo manual no CLI.
-- **Backups com token ML sem criptografia** — bucket R2 privado.
+- **Backups sem criptografia** — bucket R2 privado. Desde o catálogo do ML via `client_credentials`, não há mais token do ML guardado no banco (o token vive só em memória).
 - **Worker com `service_role` só para leitura** — evoluir para papel read-only.
 - **Lock do ciclo por processo** — vale para webhook, MCP e CLI no mesmo processo; com mais de uma máquina, usar o lock do DO.
 - **Códigos de autorização e `state` em memória** — vida de minutos; exige uma máquina Fly só (um restart no meio do login pede para refazer o login).

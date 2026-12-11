@@ -51,7 +51,6 @@ REALERT_HOURS = _i("REALERT_HOURS", 24)
 # Mercado Livre
 ML_CLIENT_ID = os.getenv("ML_CLIENT_ID", "")
 ML_CLIENT_SECRET = os.getenv("ML_CLIENT_SECRET", "")
-ML_REDIRECT_URI = os.getenv("ML_REDIRECT_URI", "https://localhost/callback")
 
 # Shopee Afiliados
 SHOPEE_APP_ID = os.getenv("SHOPEE_APP_ID", "")

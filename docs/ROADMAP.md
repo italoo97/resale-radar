@@ -7,7 +7,7 @@ Princípio: **custo zero até provar que funciona**. Cada fase só começa quand
 - [x] Motor 1, Motor 2, Telegram, portal, Docker
 - [ ] Bot do Telegram criado e `test-telegram` ok
 - [ ] Pedir acesso à **Shopee Afiliados** (aprovação manual, de 5 a 15 dias: é o gargalo)
-- [ ] App no **Mercado Livre Developers** + `ml-auth`
+- [ ] App no **Mercado Livre Developers** (`ML_CLIENT_ID`/`ML_CLIENT_SECRET`) + `test-market` com um GTIN real
 - [ ] 5 a 10 listings reais via MCP (`register_*`), rodando `hunt-once` no PC por alguns dias
 - [ ] Subir na Oracle Always Free
 

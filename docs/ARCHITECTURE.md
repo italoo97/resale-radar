@@ -104,7 +104,7 @@ Todo resultado (alertado ou não) vira uma linha em `deals`, para o portal e par
 | `app/notifications/` | Telegram | sim |
 | `app/api/` | FastAPI + `routes/` (deals, products, stats, health) | não |
 | `app/mcp/` | stdio + streamable-http; `tools/` + `service` + `ops` | via DB / hunt |
-| `app/cli.py` | `worker` (backup), `hunt-once` (manual), `ml-auth`, testes | — |
+| `app/cli.py` | `worker` (backup), `hunt-once` (manual), `test-market`, testes | — |
 
 Entrypoints: `python -m app.cli …`, `python -m app.mcp`, `uvicorn app.api:app`.
 

@@ -4,7 +4,6 @@
   python -m app.cli hunt-once      # um ciclo agora (manual)
   python -m app.cli sync-supabase  # upsert SQLite → Supabase
   python -m app.cli backup-r2      # snapshot local (+ upload R2 se creds)
-  python -m app.cli ml-auth        # autoriza o Mercado Livre (1ª vez)
   python -m app.cli test-market "iphone 15 128gb"
   python -m app.cli test-telegram
 """
@@ -34,28 +33,17 @@ def worker() -> None:
     sched.start()
 
 
-def ml_auth() -> None:
-    from app.marketplaces import mercadolivre as ml
-    print("1) Abra no navegador e autorize:\n", ml.auth_url())
-    code = input("2) Cole aqui o valor de ?code= da URL de retorno: ").strip()
-    with db.connect() as conn:
-        db.init(conn)
-        ml.exchange_code(conn, code)
-    print("OK, token salvo.")
-
-
 def test_market(query: str) -> None:
+    """Valida os marketplaces de verdade: GTIN (8-14 dígitos) ou texto."""
     from app.marketplaces import MercadoLivre, Shopee
-    with db.connect() as conn:
-        db.init(conn)
-        for m in (MercadoLivre(conn), Shopee()):
-            if not m.enabled():
-                print(f"{m.name}: não configurado")
-                continue
-            res = m.search(query, limit=10)
-            print(f"\n{m.name}: {len(res)} resultados")
-            for r in res:
-                print(f"  R$ {r.price:>9.2f}  {r.title[:80]}")
+    for m in (MercadoLivre(), Shopee()):
+        if not m.enabled():
+            print(f"{m.name}: não configurado")
+            continue
+        res = m.search(query, limit=10)
+        print(f"\n{m.name}: {len(res)} resultados")
+        for r in res:
+            print(f"  R$ {r.price:>9.2f}  {r.title[:70]}  {r.url}")
 
 
 def main() -> None:
@@ -68,8 +56,6 @@ def main() -> None:
         print(sync_to_supabase())
     elif cmd == "backup-r2":
         print(run_backup())
-    elif cmd == "ml-auth":
-        ml_auth()
     elif cmd == "test-market":
         test_market(" ".join(sys.argv[2:]) or "fone bluetooth")
     elif cmd == "test-telegram":
