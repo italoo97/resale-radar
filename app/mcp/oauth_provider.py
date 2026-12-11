@@ -12,6 +12,7 @@ import os
 import secrets
 import time
 from collections import deque
+from urllib.parse import urlparse
 from typing import Any
 
 from pydantic import AnyHttpUrl, AnyUrl
@@ -41,13 +42,24 @@ MAX_CLIENTS = int(os.getenv("MCP_MAX_CLIENTS", "20"))  # teto do DCR aberto
 LOGIN_MAX_ATTEMPTS = 5     # por IP
 LOGIN_WINDOW_S = 900       # 15 min
 
-# Página de login sem script nenhum: CSP fecha qualquer XSS residual.
-LOGIN_HEADERS = {
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
-    "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
-    "Cache-Control": "no-store",
-}
+def login_headers(redirect_uri: str) -> dict[str, str]:
+    """Página de login sem script nenhum: CSP fecha qualquer XSS residual.
+
+    `form-action` também vale para o redirect que vem depois do POST (Chrome), então
+    precisa liberar a origem do `redirect_uri` do cliente (ex.: https://grok.com).
+    Esse redirect_uri já foi validado pelo /authorize contra o cadastro do cliente.
+    """
+    parsed = urlparse(redirect_uri)
+    target = f" {parsed.scheme}://{parsed.netloc}" if parsed.scheme in ("http", "https") and parsed.netloc else ""
+    return {
+        "Content-Security-Policy": (
+            "default-src 'none'; style-src 'unsafe-inline'; "
+            f"form-action 'self'{target}; frame-ancestors 'none'"
+        ),
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store",
+    }
 
 
 def public_base_url() -> str:
@@ -180,7 +192,8 @@ class OfertasOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, R
   </form>
 </body>
 </html>"""
-        return HTMLResponse(content=page, headers=LOGIN_HEADERS)
+        redirect_uri = self.state_mapping[state].get("redirect_uri") or ""
+        return HTMLResponse(content=page, headers=login_headers(redirect_uri))
 
     async def handle_login_callback(self, request: Request) -> Response:
         form = await request.form()
