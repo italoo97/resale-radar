@@ -115,7 +115,19 @@ def test_oauth_login_page_escapes_state_and_sets_csp(client):
     assert r.status_code == 200
     assert "<script>alert(1)</script>" not in r.text
     assert "&lt;script&gt;" in r.text
-    assert "default-src 'none'" in r.headers["content-security-policy"]
+    csp = r.headers["content-security-policy"]
+    assert "default-src 'none'" in csp
+    # o redirect pós-login vai para o Grok: form-action precisa liberar essa origem
+    assert "form-action 'self' https://grok.com;" in csp
+
+
+def test_oauth_login_success_redirects_to_client(client, monkeypatch):
+    monkeypatch.setenv("MCP_OAUTH_PASSWORD", "right-password")
+    _authorize(client, "st-ok")
+    r = client.post("/login", data={"state": "st-ok", "password": "right-password"},
+                    follow_redirects=False)
+    assert r.status_code == 302
+    assert r.headers["location"].startswith("https://grok.com/connectors-oauth-exchange-code/?code=")
 
 
 def test_oauth_login_503_without_dedicated_password(client, monkeypatch):
