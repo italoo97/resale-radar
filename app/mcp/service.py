@@ -53,7 +53,11 @@ def register_product(name: str) -> ProductOut:
     _check_len("name", name, 200)
     with db.connect() as session:
         db.init(session)
-        p, created = db.get_or_create_product(session, name, actor=actor())
+        who = actor()
+        p, created = db.get_or_create_product(session, name, actor=who)
+        if created:
+            db.audit(session, actor=who, action="create", entity="product", entity_id=p.id,
+                     changes={"name": p.name})
         out: ProductOut = {"id": p.id, "name": p.name, "created": created}
     if created:
         _sync_in_background()
@@ -84,14 +88,20 @@ def register_variation(product_id: int, name: str, url: str, title: str | None =
         product = session.get(Product, product_id)
         if product is None:
             fail("not_found", f"produto {product_id} não existe", hint="use register_product antes")
+        who = actor()
         try:
             v, created = db.upsert_variation(
                 session, product_id, name=name, url=url,
                 title=title or f"{product.name} {name}", gtin=gtin,
-                target_price=target_price, enabled=enabled, actor=actor(),
+                target_price=target_price, enabled=enabled, actor=who,
             )
         except ValueError as e:
             fail("duplicate", str(e))
+        if created:
+            db.audit(session, actor=who, action="create", entity="variation", entity_id=v.id,
+                     changes={"product_id": product_id, "name": v.name, "url": v.url,
+                              "gtin": v.gtin, "target_price_cents": v.target_price_cents,
+                              "enabled": v.enabled})
         out = {**db.variation_to_dict(v), "created": created}
     if created:
         _sync_in_background()
@@ -106,11 +116,19 @@ def update_variation(variation_id: int, target_price: float | None = None,
              hint="para remover o alvo use clear_target_price=true")
     with db.connect() as session:
         db.init(session)
+        who = actor()
+        fields = ("target_price_cents", "enabled", "archived_at")
+        before_v = session.get(db.Variation, variation_id)
+        before = {f: getattr(before_v, f) for f in fields} if before_v else {}
         try:
-            v = db.update_variation(session, variation_id, actor=actor(), target_price=target_price,
+            v = db.update_variation(session, variation_id, actor=who, target_price=target_price,
                                     clear_target=clear_target_price, enabled=enabled, archived=archived)
         except LookupError as e:
             fail("not_found", str(e))
+        diff = {f: [before[f], getattr(v, f)] for f in fields if before[f] != getattr(v, f)}
+        if diff:
+            db.audit(session, actor=who, action="archive" if archived else "update",
+                     entity="variation", entity_id=v.id, changes=diff)
         out = {**db.variation_to_dict(v), "created": False}
     _sync_in_background()
     return out  # type: ignore[return-value]

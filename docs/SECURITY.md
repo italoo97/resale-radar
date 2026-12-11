@@ -11,7 +11,9 @@ Entradas não confiáveis: páginas HTML raspadas (XSS/SSRF via URLs), tools MCP
 - SSRF: `assert_public_http_url` no route Playwright e em `register_variation`; portal só emite `http(s)` hrefs.
 - Logs: erros httpx sem URL/token; Worker responde `upstream_error` genérico.
 - Runtime uid 1000 (entrypoint root só para `chown` do volume `/app/data`), `shm_size` no `api`, worker só com env de backup/R2.
-- MCP HTTP atrás de Cloudflare Access; aviso se bind off-loopback.
+- MCP HTTP: OAuth 2.1 + PKCE com senha dedicada (`MCP_OAUTH_PASSWORD`, sem fallback para `PORTAL_TOKEN`); login com `state` escapado e validado, CSP sem script, 5 tentativas por IP a cada 15 min.
+- Tokens OAuth do MCP persistidos **só como SHA-256** (`mcp_oauth_tokens`), com rotação de refresh e revogação da concessão inteira; clientes DCR limitados (`MCP_MAX_CLIENTS`) e removidos após 30 dias sem uso.
+- `audit_log`: escritas do MCP (com diff campo a campo, sem segredos), ciclos disparados, registro/emissão/revogação de tokens e logins com senha errada. Não é sincronizado com o Supabase.
 - Deps pinadas; `cloudflared` com tag fixa.
 
 ## Riscos aceitos
@@ -20,5 +22,6 @@ Entradas não confiáveis: páginas HTML raspadas (XSS/SSRF via URLs), tools MCP
 - **OAuth ML sem `state`** — fluxo manual no CLI.
 - **Backups com token ML sem criptografia** — bucket R2 privado.
 - **Worker com `service_role` só para leitura** — evoluir para papel read-only.
-- **Lock do ciclo por processo** — MCP e CLI podem sobrepor.
+- **Lock do ciclo por processo** — vale para webhook, MCP e CLI no mesmo processo; com mais de uma máquina, usar o lock do DO.
+- **Códigos de autorização e `state` em memória** — vida de minutos; exige uma máquina Fly só (um restart no meio do login pede para refazer o login).
 - **Prompt injection por títulos raspados** — mitigado pelo guard de URL e aprovação manual das tools de escrita no cliente MCP.

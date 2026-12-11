@@ -50,7 +50,8 @@ Modelo: **produto → variação (uma loja + link + último preço) → históri
   Códigos: `not_found`, `duplicate`, `invalid_argument`, `forbidden`, `confirm_required`, `busy`, `upstream_error`.
 - Listas: `limit` (máx. 200) + `cursor`; a resposta traz `next_cursor` (null na última página).
 - `format=toon|csv` muda **só o texto** (economiza tokens em listas grandes); o `structuredContent` continua JSON.
-- Escritas registram o autor (`created_by`/`updated_by` = `mcp:<client_id>`).
+- Escritas registram o autor (`created_by`/`updated_by` = `mcp:<client_id>`) e geram uma linha no `audit_log` com o que mudou.
+- Login do Grok sobrevive a deploy/restart: tokens ficam no SQLite do runner (só o hash).
 
 ### Criar uma tool nova
 

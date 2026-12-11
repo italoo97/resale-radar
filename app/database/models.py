@@ -201,3 +201,52 @@ class Kv(Base):
 
     key: Mapped[str] = mapped_column(String, primary_key=True)
     value: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class McpOAuthClient(Base):
+    """Cliente OAuth do MCP registrado por DCR (ex.: cada conexão do Grok). Nunca sincronizado."""
+
+    __tablename__ = "mcp_oauth_clients"
+
+    client_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    client_info: Mapped[str] = mapped_column(Text, nullable=False)  # JSON do RFC 7591
+    created_at: Mapped[str] = mapped_column(UTCDateTime, nullable=False)
+    last_used_at: Mapped[str | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class McpOAuthToken(Base):
+    """Token OAuth emitido pelo MCP. Só o SHA-256 fica no banco; o valor em claro nunca."""
+
+    __tablename__ = "mcp_oauth_tokens"
+    __table_args__ = (
+        CheckConstraint("kind IN ('access', 'refresh')", name="ck_tok_kind"),
+        Index("ix_tok_grant", "grant_id"),
+        Index("ix_tok_expires", "expires_at"),
+    )
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    grant_id: Mapped[str] = mapped_column(String(32), nullable=False)  # mesma autorização (access + refresh + rotações)
+    client_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    scopes: Mapped[str] = mapped_column(String(200), nullable=False)
+    resource: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    subject: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    expires_at: Mapped[int] = mapped_column(Integer, nullable=False)  # epoch, como o SDK
+    revoked_at: Mapped[str | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[str] = mapped_column(UTCDateTime, nullable=False)
+
+
+class AuditLog(Base):
+    """Quem fez o quê: escritas do MCP, ciclos disparados e eventos de login. Nunca sincronizado."""
+
+    __tablename__ = "audit_log"
+    __table_args__ = (Index("ix_audit_at", "at"), Index("ix_audit_entity", "entity", "entity_id"),
+                      {"sqlite_autoincrement": True})
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[str] = mapped_column(UTCDateTime, nullable=False)
+    actor: Mapped[str] = mapped_column(String(200), nullable=False)
+    action: Mapped[str] = mapped_column(String(40), nullable=False)
+    entity: Mapped[str] = mapped_column(String(40), nullable=False)
+    entity_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    changes: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON sem segredos

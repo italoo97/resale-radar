@@ -48,7 +48,7 @@ def test_legacy_v1_without_version_table_upgrades_to_v2_with_data(tmp_path):
     session_mod._run_alembic_upgrade(engine, url)
 
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "20261211_0003"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "20261211_0004"
         tables = set(inspect(engine).get_table_names())
         assert {"products", "variations", "price_history", "deals", "market_quotes"} <= tables
         assert "listings" not in tables and "product_classes" not in tables
