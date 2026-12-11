@@ -4,6 +4,7 @@ Dinheiro entra e sai daqui em **reais** (float); no banco fica em centavos.
 """
 from __future__ import annotations
 
+import json
 from urllib.parse import urlparse
 
 from sqlalchemy import func, select
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 from app import config
 from app.core.matching import clean_gtin, normalize
 from app.core.pricing import ChannelResult, PriceAssessment, to_brl, to_cents
-from app.database.models import Deal, Kv, MarketQuote, PriceHistory, Product, Variation
+from app.database.models import AuditLog, Deal, Kv, MarketQuote, PriceHistory, Product, Variation
 from app.database.session import ago, now
 
 
@@ -301,6 +302,23 @@ def deal_to_dict(d: Deal, *, include_quotes: bool = True) -> dict:
 
 
 DEAL_LOAD = (selectinload(Deal.variation).selectinload(Variation.product), selectinload(Deal.quotes))
+
+
+# ---------- auditoria ----------
+
+def audit(session: Session, *, actor: str, action: str, entity: str,
+          entity_id: int | str | None = None, changes: dict | None = None) -> None:
+    """Registra uma escrita na mesma transação dela.
+
+    `changes` deve ser montado campo a campo pelo chamador (allowlist): nunca passar
+    objetos inteiros, tokens ou senhas.
+    """
+    session.add(AuditLog(
+        at=now(), actor=actor[:200], action=action[:40], entity=entity[:40],
+        entity_id=None if entity_id is None else str(entity_id)[:80],
+        changes=json.dumps(changes, ensure_ascii=False, default=str) if changes else None,
+    ))
+    session.flush()
 
 
 # ---------- kv / utilitários ----------

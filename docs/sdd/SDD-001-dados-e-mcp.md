@@ -14,7 +14,7 @@
 | 0: hotfix de segurança e integridade | ✅ S1, S2, S3, I1–I6 (`feat/sdd-001-fase0`) |
 | 1: contrato MCP | ✅ `outputSchema`, `ToolError` com código, annotations, idempotência, paginação, `format=json\|toon\|csv` |
 | 2: schema v2 | ✅ migração `20261211_0003` com cópia de dados; réplica Supabase recriada no próximo sync |
-| 3: OAuth persistente + `audit_log` | pendente (hoje: `created_by`/`updated_by` nas tabelas) |
+| 3: OAuth persistente + `audit_log` | ✅ migração `20261211_0004`: clientes e tokens no SQLite (só hash, rotação, revogação por concessão), `audit_log` com diff |
 | 4: backup cifrado, role read-only no Worker | pendente |
 
 **Decisões do dono que mudaram a §4:**
