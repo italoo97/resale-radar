@@ -130,6 +130,50 @@ class PriceHistoryOut(TypedDict):
     truncated: bool
 
 
+class BulkItem(TypedDict, total=False):
+    product: str              # nome do produto principal (criado se não existir)
+    name: str                 # variação, ex.: "128GB Preto"
+    url: str
+    title: str | None
+    gtin: str | None
+    target_price: float | None
+
+
+class BulkError(TypedDict):
+    code: str
+    message: str
+
+
+class BulkResult(TypedDict, total=False):
+    index: int
+    ok: bool
+    product_id: int
+    variation_id: int
+    created: bool
+    error: BulkError
+
+
+class BulkOut(TypedDict):
+    results: list[BulkResult]
+    created: int
+    existing: int
+    failed: int
+    queued_for_check: int     # novas variações que entram na frente da fila de verificação
+
+
+class QueueOut(TypedDict):
+    active: int
+    never_checked: int
+    due_now: int
+    failing: int
+    out_of_stock: int
+    disabled_by_failures: int
+    oldest_due_at: str | None
+    last_seen_at: str | None
+    checks_per_hour: int
+    minutes_to_drain: int
+
+
 class HuntOut(TypedDict):
     ok: bool
     summary: dict

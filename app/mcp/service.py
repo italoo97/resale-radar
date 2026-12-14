@@ -10,8 +10,12 @@ from sqlalchemy.orm import selectinload
 from app import database as db
 from app.core.matching import clean_gtin
 from app.database.models import Product, Variation
+import json
+
+from mcp.server.mcpserver.exceptions import ToolError
+
 from app.mcp.contract import actor, clamp_limit, fail, parse_cursor
-from app.mcp.schemas import CatalogPage, ProductOut, VariationPage, VariationWriteOut
+from app.mcp.schemas import BulkItem, BulkOut, CatalogPage, ProductOut, QueueOut, VariationPage, VariationWriteOut
 from app.security.urls import assert_public_http_url
 
 log = logging.getLogger(__name__)
@@ -187,3 +191,47 @@ def list_catalog(product_id: int | None = None, limit: int = 50,
         } for p in rows[:limit]]
         nxt = str(rows[limit - 1].id) if len(rows) > limit else None
     return {"items": items, "next_cursor": nxt}  # type: ignore[typeddict-item]
+
+
+BULK_MAX = 50
+
+
+def bulk_register_variations(items: list[BulkItem]) -> BulkOut:
+    """Cadastra até 50 variações; cada item tem seu resultado e um erro não derruba os outros.
+
+    Cadastrar é barato; a verificação (abrir a página e ler o preço) vai para a fila:
+    variação nova entra na frente e é checada no próximo lote (≤ 5 min).
+    """
+    if not items:
+        fail("invalid_argument", "items vazio")
+    if len(items) > BULK_MAX:
+        fail("invalid_argument", f"no máximo {BULK_MAX} itens por chamada",
+             hint=f"divida em lotes de {BULK_MAX}")
+    results, created, existing = [], 0, 0
+    for i, it in enumerate(items):
+        try:
+            p = register_product(str(it.get("product") or ""))
+            v = register_variation(p["id"], str(it.get("name") or ""), str(it.get("url") or ""),
+                                   it.get("title"), it.get("gtin"), it.get("target_price"))
+        except ToolError as e:
+            try:
+                err = json.loads(str(e))
+            except ValueError:
+                err = {"code": "invalid_argument", "message": str(e)}
+            results.append({"index": i, "ok": False,
+                            "error": {"code": err.get("code", "invalid_argument"),
+                                      "message": err.get("message", str(e))}})
+            continue
+        created += v["created"]
+        existing += not v["created"]
+        results.append({"index": i, "ok": True, "product_id": p["id"],
+                        "variation_id": v["id"], "created": v["created"]})
+    failed = len(items) - created - existing
+    return {"results": results, "created": created, "existing": existing, "failed": failed,
+            "queued_for_check": created}
+
+
+def get_queue_status() -> QueueOut:
+    with db.connect() as session:
+        db.init(session)
+        return db.queue_status(session)  # type: ignore[return-value]

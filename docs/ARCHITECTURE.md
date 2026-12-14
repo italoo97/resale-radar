@@ -63,7 +63,16 @@ flowchart LR
     CF0["Tunnel / Pages"] --> API0
 ```
 
-## O ciclo (`run_cycle`)
+## Fila de verificação
+
+Cada variação tem `next_check_at`. O Cron do Worker chama o runner **a cada 5 minutos**; cada chamada roda um **lote** (`CHECK_BATCH_SIZE`, padrão 25) num processo filho com tempo máximo (`CYCLE_TIMEOUT_MIN`, padrão 15; passou disso, o processo e o Chromium são mortos).
+
+- Ordem do lote: variações **nunca verificadas** primeiro (cadastro novo = verificação em até ~5 min), depois as mais atrasadas.
+- Sucesso: próxima checagem em `CHECK_INTERVAL_MIN` (60). Erro: backoff 2x, 4x, 8x, 16x (máx. 24 h); com `MAX_FAILURES` erros seguidos a variação é desligada.
+- Capacidade: `CHECK_BATCH_SIZE × 12` checagens por hora (300 no padrão). `get_queue_status` (MCP) mostra atrasadas, falhando e o tempo para zerar a fila.
+- Cadastro em lote: `bulk_register_variations` (até 50 por chamada, resultado por item).
+
+## O ciclo de um lote (`run_cycle`)
 
 1. **Coleta** (`scraping/listings.py` + `scraper.py`): lê as **variações ativas** do catálogo (SQLite) e abre cada URL num Chromium headless (modo `jsonld` por padrão). `config/sites.yaml` é legado/fixture (`legacy_sites.load_sites`), não a fonte de produto.
    - `jsonld`: lê o `schema.org/Product` da página. Não precisa de seletor.

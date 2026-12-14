@@ -325,3 +325,51 @@ def test_one_bad_item_does_not_drop_the_others(monkeypatch):
     assert s["scraped"] == 2
     with db.connect() as session:
         assert db.get_variation_by_url(session, "https://loja/ok") is not None
+
+
+def test_queue_takes_never_checked_first_then_most_overdue_and_backs_off(monkeypatch):
+    monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
+    monkeypatch.setattr(config, "CHECK_INTERVAL_MIN", 60)
+
+    def body():
+        from app.database.session import ago
+        with db.connect() as session:
+            db.init(session)
+            old = _catalog(session, "Q", "old", "https://loja.com/q-old")
+            newer = _catalog(session, "Q", "newer", "https://loja.com/q-new")
+            never = _catalog(session, "Q", "never", "https://loja.com/q-never")
+            future = _catalog(session, "Q", "future", "https://loja.com/q-future")
+            old.next_check_at = ago(hours=3)
+            newer.next_check_at = ago(hours=1)
+            future.next_check_at = db.ahead(minutes=30)
+            ids = (old.id, newer.id, never.id, future.id)
+        with db.connect() as session:
+            assert [v.id for v in db.due_variations(session, 10)] == [ids[2], ids[0], ids[1]]
+            assert [v.id for v in db.due_variations(session, 1)] == [ids[2]]
+        # sucesso: próxima em ~60 min; erro: backoff 2x
+        run_cycle(items=[Scraped("loja.com", "u", "T", 10, variation_id=ids[0]),
+                         Scraped("loja.com", "u", "", None, variation_id=ids[1], status="error")])
+        with db.connect() as session:
+            ok, bad = session.get(Variation, ids[0]), session.get(Variation, ids[1])
+            assert db.ahead(minutes=55) < ok.next_check_at < db.ahead(minutes=65)
+            assert db.ahead(minutes=115) < bad.next_check_at < db.ahead(minutes=125)
+            assert [v.id for v in db.due_variations(session, 10)] == [ids[2]]
+
+    _with_fresh_db(body)
+
+
+def test_cycle_scrapes_only_one_batch(monkeypatch):
+    captured = {}
+    monkeypatch.setattr("app.scraping.cycle.scrape_all", lambda sites: captured.setdefault("s", sites) and [])
+    monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
+    monkeypatch.setattr(config, "CHECK_BATCH_SIZE", 2)
+
+    def body():
+        with db.connect() as session:
+            db.init(session)
+            for i in range(5):
+                _catalog(session, "Lote", f"v{i}", f"https://loja.com/l{i}")
+        run_cycle()
+        assert sum(len(job["urls"]) for job in captured["s"]) == 2
+
+    _with_fresh_db(body)

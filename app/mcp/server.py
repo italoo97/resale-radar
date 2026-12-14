@@ -20,7 +20,7 @@ def create_server() -> MCPServer:
             "histórico. Cadastro: register_product → register_variation (idempotentes). "
             "Leitura: search_catalog, list_catalog, list_deals e get_price_history (diz se o preço "
             "atual é baixo de verdade, mínima histórica, abaixo do mercado ou promoção falsa). "
-            "Alteração: update_variation (alvo, ligar/desligar, arquivar). "
+            "Alteração: update_variation (alvo, ligar/desligar, arquivar). Em lote: bulk_register_variations (até 50 por chamada) e get_queue_status para acompanhar a verificação. "
             "Dinheiro em reais; datas ISO-8601 UTC; listas paginadas por next_cursor. "
             "Erros vêm como JSON {code, message, hint}: leia o hint e corrija a chamada."
         ),
