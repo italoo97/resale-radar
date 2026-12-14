@@ -1,11 +1,14 @@
 """Parser schema.org/Product (JSON-LD) — testável sem navegador."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import json
 import logging
 
 from app.core.pricing import parse_brl
 from app.scraping.browser import Browser, pause
+from app.scraping.html_extract import html_product
 from app.scraping.types import Scraped
 
 log = logging.getLogger(__name__)
@@ -50,8 +53,7 @@ def parse_jsonld_blocks(blocks: list[str]) -> dict | None:
     return None
 
 
-def scrape_jsonld(b: Browser, site: dict) -> list[Scraped]:
-    out = []
+def scrape_jsonld(b: Browser, site: dict) -> Iterator[Scraped]:
     for entry in site.get("urls", []):
         if isinstance(entry, str):
             url, target, variation_id = entry, None, None
@@ -64,14 +66,19 @@ def scrape_jsonld(b: Browser, site: dict) -> list[Scraped]:
             page = b.open(url, site.get("wait_for"))
             try:
                 blocks = page.locator('script[type="application/ld+json"]').all_inner_texts()
+                p = parse_jsonld_blocks(blocks)
+                if not (p and p["price"] and p["title"]):
+                    # Sem JSON-LD útil (ex.: Amazon): lê o preço do HTML pela spec da loja.
+                    p = html_product(page, url) or p
             finally:
                 page.close()  # sem isso, cada erro deixava uma aba aberta até o fim do ciclo
-            p = parse_jsonld_blocks(blocks)
-            if p and p["price"] and p["title"] and p["available"]:
-                out.append(Scraped(
+            if p and p.get("blocked"):
+                log.warning("[%s] página de anti-robô (captcha) em %s; fica para depois", site["name"], url)
+            elif p and p["price"] and p["title"] and p["available"]:
+                yield Scraped(
                     site["name"], url, p["title"], p["price"], p["gtin"], p["image"],
                     target, variation_id,
-                ))
+                )
                 status = "ok"
             elif p and not p["available"]:
                 status = "out_of_stock"
@@ -82,6 +89,5 @@ def scrape_jsonld(b: Browser, site: dict) -> list[Scraped]:
             log.error("[%s] erro em %s: %s", site["name"], url, type(e).__name__)
         if status != "ok" and variation_id is not None:
             # Falha também é informação: o Motor 1 conta e desativa a variação quebrada.
-            out.append(Scraped(site["name"], url, "", None, variation_id=variation_id, status=status))
+            yield Scraped(site["name"], url, "", None, variation_id=variation_id, status=status)
         pause(site)
-    return out

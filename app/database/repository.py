@@ -110,6 +110,16 @@ def due_variations(session: Session, limit: int) -> list[Variation]:
     ).all())
 
 
+def lease(session: Session, variation_ids: list[int], minutes: int) -> None:
+    """Reserva o lote: se o processo morrer no meio, essas voltam só depois de `minutes`
+    e o próximo lote pega outras (a fila nunca fica presa nas mesmas)."""
+    if variation_ids:
+        until = ahead(minutes=minutes)
+        for v in session.scalars(select(Variation).where(Variation.id.in_(variation_ids))):
+            v.next_check_at = until
+        session.flush()
+
+
 def _schedule(v: Variation, *, failed: bool) -> None:
     """Próxima verificação. Erro seguido espera mais (2x, 4x, 8x, 16x; no máximo 24 h)."""
     minutes = config.CHECK_INTERVAL_MIN
