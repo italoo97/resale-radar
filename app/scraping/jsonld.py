@@ -6,6 +6,7 @@ import logging
 
 from app.core.pricing import parse_brl
 from app.scraping.browser import Browser, pause
+from app.scraping.html_extract import html_product
 from app.scraping.types import Scraped
 
 log = logging.getLogger(__name__)
@@ -64,10 +65,15 @@ def scrape_jsonld(b: Browser, site: dict) -> list[Scraped]:
             page = b.open(url, site.get("wait_for"))
             try:
                 blocks = page.locator('script[type="application/ld+json"]').all_inner_texts()
+                p = parse_jsonld_blocks(blocks)
+                if not (p and p["price"] and p["title"]):
+                    # Sem JSON-LD útil (ex.: Amazon): lê o preço do HTML pela spec da loja.
+                    p = html_product(page, url) or p
             finally:
                 page.close()  # sem isso, cada erro deixava uma aba aberta até o fim do ciclo
-            p = parse_jsonld_blocks(blocks)
-            if p and p["price"] and p["title"] and p["available"]:
+            if p and p.get("blocked"):
+                log.warning("[%s] página de anti-robô (captcha) em %s; fica para depois", site["name"], url)
+            elif p and p["price"] and p["title"] and p["available"]:
                 out.append(Scraped(
                     site["name"], url, p["title"], p["price"], p["gtin"], p["image"],
                     target, variation_id,
