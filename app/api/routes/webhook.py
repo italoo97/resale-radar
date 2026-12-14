@@ -7,7 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app import config
-from app.scraping import CycleBusy, run_cycle
+from app.scraping import CycleBusy, run_cycle_isolated
 from app.scraping.cycle import CYCLE_LOCK
 from app.security.hmac_webhook import verify
 
@@ -17,8 +17,8 @@ router = APIRouter()
 
 def _run_cycle_background() -> None:
     try:
-        log.info("webhook: ciclo em background")
-        run_cycle()
+        log.info("webhook: ciclo em background (processo isolado)")
+        log.info("webhook: ciclo terminou: %s", run_cycle_isolated())
     except CycleBusy:
         log.info("webhook: ciclo já em andamento, disparo ignorado")
 

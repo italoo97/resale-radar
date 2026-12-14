@@ -1,10 +1,15 @@
 """Ciclo completo: variações ativas → coleta → hunt → compare."""
 from __future__ import annotations
 
+import json
 import logging
+import os
+import signal
+import subprocess
+import sys
 import threading
 
-from app import database as db
+from app import config, database as db
 from app.marketplaces import all_marketplaces
 from app.scraping.compare import process_candidate
 from app.scraping.hunt import hunt
@@ -20,6 +25,42 @@ CYCLE_LOCK = threading.Lock()
 
 class CycleBusy(RuntimeError):
     """Já existe um ciclo rodando neste processo."""
+
+
+def _cycle_cmd() -> list[str]:
+    return [sys.executable, "-m", "app.cli", "hunt-once"]
+
+
+def run_cycle_isolated(timeout_s: int | None = None) -> dict:
+    """Roda um ciclo num **processo filho** com tempo máximo.
+
+    Se o Chromium travar ou vazar memória, quem morre é o filho (e todos os netos, via
+    grupo de processos), não a API: a memória volta e o lock é liberado. Levanta `CycleBusy`
+    se já houver um ciclo rodando neste processo.
+    """
+    timeout_s = timeout_s or config.CYCLE_TIMEOUT_MIN * 60
+    if not CYCLE_LOCK.acquire(blocking=False):
+        raise CycleBusy("ciclo já em andamento")
+    try:
+        proc = subprocess.Popen(_cycle_cmd(), stdout=subprocess.PIPE, text=True,
+                                start_new_session=True)
+        try:
+            out, _ = proc.communicate(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)  # filho + Chromium + driver do Playwright
+            proc.communicate()
+            log.error("ciclo passou de %ds e foi encerrado (processo e Chromium mortos)", timeout_s)
+            return {"ok": False, "error": "timeout", "timeout_s": timeout_s}
+        if proc.returncode != 0:
+            log.error("ciclo terminou com código %s", proc.returncode)
+            return {"ok": False, "error": f"exit {proc.returncode}"}
+        last = (out or "").strip().splitlines()[-1:] or ["{}"]
+        try:
+            return json.loads(last[0])
+        except ValueError:
+            return {"ok": True, "raw": last[0][:500]}
+    finally:
+        CYCLE_LOCK.release()
 
 
 def run_cycle(sites: list[dict] | None = None, items: list[Scraped] | None = None) -> dict:

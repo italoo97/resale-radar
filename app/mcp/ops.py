@@ -74,13 +74,13 @@ def run_hunt_once(*, confirm: bool = False) -> HuntOut:
         fail("confirm_required", "ação custosa: abre o navegador em todas as variações",
              hint="chame de novo com confirm=true")
     from app.mcp.contract import actor
-    from app.scraping import CycleBusy, run_cycle
+    from app.scraping import CycleBusy, run_cycle_isolated
 
     with db.connect() as session:
         db.init(session)
         db.audit(session, actor=actor(), action="run_cycle", entity="cycle")
     try:
-        summary = run_cycle()
+        summary = run_cycle_isolated()
     except CycleBusy:
         fail("busy", "já existe um ciclo rodando", hint="tente de novo em alguns minutos")
     return {"ok": True, "summary": summary}

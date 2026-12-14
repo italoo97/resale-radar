@@ -62,8 +62,10 @@ def scrape_jsonld(b: Browser, site: dict) -> list[Scraped]:
         status = "error"
         try:
             page = b.open(url, site.get("wait_for"))
-            blocks = page.locator('script[type="application/ld+json"]').all_inner_texts()
-            page.close()
+            try:
+                blocks = page.locator('script[type="application/ld+json"]').all_inner_texts()
+            finally:
+                page.close()  # sem isso, cada erro deixava uma aba aberta até o fim do ciclo
             p = parse_jsonld_blocks(blocks)
             if p and p["price"] and p["title"] and p["available"]:
                 out.append(Scraped(

@@ -29,6 +29,8 @@ SITES_FILE = os.getenv("SITES_FILE", str(BASE_DIR / "config" / "sites.yaml"))
 
 # Agendamento
 HUNT_INTERVAL_MIN = _i("HUNT_INTERVAL_MIN", 60)
+# Tempo máximo de um ciclo; passou disso, o processo do ciclo (e o Chromium) é morto.
+CYCLE_TIMEOUT_MIN = _i("CYCLE_TIMEOUT_MIN", 50)
 
 # Motor 1 — quando um preço é considerado "abaixo do normal"
 DROP_PCT = _f("DROP_PCT", 0.20)            # 20% abaixo da mediana histórica (ou do mercado)

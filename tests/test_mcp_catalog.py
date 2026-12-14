@@ -130,7 +130,7 @@ def test_hunt_guard(monkeypatch):
     with pytest.raises(ToolError) as e:
         ops.run_hunt_once(confirm=False)
     assert _code(e) == "confirm_required"
-    monkeypatch.setattr("app.scraping.run_cycle", lambda: {"scraped": 0})
+    monkeypatch.setattr("app.scraping.run_cycle_isolated", lambda: {"scraped": 0})
     assert ops.run_hunt_once(confirm=True)["ok"] is True
 
 
