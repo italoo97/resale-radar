@@ -30,8 +30,10 @@ def scrape_list(b: Browser, site: dict) -> list[Scraped]:
     for url in site.get("urls", []):
         try:
             page = b.open(url, site.get("wait_for") or site["item"])
-            rows = page.evaluate(JS_EXTRACT, [site["item"], site["fields"]])
-            page.close()
+            try:
+                rows = page.evaluate(JS_EXTRACT, [site["item"], site["fields"]])
+            finally:
+                page.close()
             for r in rows:
                 price = parse_brl(r.get("price"))
                 if not (price and r.get("title") and r.get("link")):

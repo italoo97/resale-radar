@@ -8,6 +8,7 @@
   python -m app.cli test-market "iphone 15 128gb"
   python -m app.cli test-telegram
 """
+import json
 import logging
 import sys
 
@@ -63,7 +64,8 @@ def main() -> None:
     if cmd == "worker":
         worker()
     elif cmd == "hunt-once":
-        print(run_cycle())
+        # Última linha = JSON do resumo (lida por run_cycle_isolated).
+        print(json.dumps(run_cycle(), ensure_ascii=False, default=str))
     elif cmd == "sync-supabase":
         print(sync_to_supabase())
     elif cmd == "backup-r2":
