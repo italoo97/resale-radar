@@ -1,6 +1,8 @@
 """Parser schema.org/Product (JSON-LD) — testável sem navegador."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import json
 import logging
 
@@ -51,8 +53,7 @@ def parse_jsonld_blocks(blocks: list[str]) -> dict | None:
     return None
 
 
-def scrape_jsonld(b: Browser, site: dict) -> list[Scraped]:
-    out = []
+def scrape_jsonld(b: Browser, site: dict) -> Iterator[Scraped]:
     for entry in site.get("urls", []):
         if isinstance(entry, str):
             url, target, variation_id = entry, None, None
@@ -74,10 +75,10 @@ def scrape_jsonld(b: Browser, site: dict) -> list[Scraped]:
             if p and p.get("blocked"):
                 log.warning("[%s] página de anti-robô (captcha) em %s; fica para depois", site["name"], url)
             elif p and p["price"] and p["title"] and p["available"]:
-                out.append(Scraped(
+                yield Scraped(
                     site["name"], url, p["title"], p["price"], p["gtin"], p["image"],
                     target, variation_id,
-                ))
+                )
                 status = "ok"
             elif p and not p["available"]:
                 status = "out_of_stock"
@@ -88,6 +89,5 @@ def scrape_jsonld(b: Browser, site: dict) -> list[Scraped]:
             log.error("[%s] erro em %s: %s", site["name"], url, type(e).__name__)
         if status != "ok" and variation_id is not None:
             # Falha também é informação: o Motor 1 conta e desativa a variação quebrada.
-            out.append(Scraped(site["name"], url, "", None, variation_id=variation_id, status=status))
+            yield Scraped(site["name"], url, "", None, variation_id=variation_id, status=status)
         pause(site)
-    return out

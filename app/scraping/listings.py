@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.pricing import to_brl
 from app.database.repository import due_variations
 
-DEFAULT_DELAY = [3, 8]
+DEFAULT_DELAY = [2, 5]  # segundos entre páginas da mesma loja
 DEFAULT_MODE = "jsonld"
 
 

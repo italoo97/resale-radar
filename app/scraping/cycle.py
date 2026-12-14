@@ -84,13 +84,20 @@ def _run_cycle(sites: list[dict] | None, items: list[Scraped] | None) -> dict:
         db.init(conn)
         if items is None:
             if sites is None:
-                sites = as_site_jobs(due_variation_dicts(conn, config.CHECK_BATCH_SIZE))
+                due = due_variation_dicts(conn, config.CHECK_BATCH_SIZE)
+                db.lease(conn, [d["variation_id"] for d in due], config.CYCLE_TIMEOUT_MIN + 5)
+                conn.commit()
+                sites = as_site_jobs(due)
             items = scrape_all(sites) if sites else []
-        candidates = hunt(conn, items)
+        # Grava cada item assim que coletado: se o lote for morto, o que já veio fica salvo.
+        scraped, candidates = 0, []
+        for it in items:
+            scraped += 1
+            candidates += hunt(conn, [it])
         markets = all_marketplaces(conn)
         alerts = sum(process_candidate(conn, *c, markets) for c in candidates)
     summary = {
-        "scraped": len(items),
+        "scraped": scraped,
         "candidates": len(candidates),
         "alerts": alerts,
         "markets": [m.name for m in markets],

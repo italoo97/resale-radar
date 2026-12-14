@@ -373,3 +373,30 @@ def test_cycle_scrapes_only_one_batch(monkeypatch):
         assert sum(len(job["urls"]) for job in captured["s"]) == 2
 
     _with_fresh_db(body)
+
+
+def test_lease_and_per_item_persistence_survive_a_killed_batch(monkeypatch):
+    """Lote morto no meio: o que foi coletado fica salvo e o próximo lote pega outras."""
+    monkeypatch.setattr("app.scraping.cycle.all_marketplaces", lambda conn: [])
+    monkeypatch.setattr(config, "CHECK_BATCH_SIZE", 2)
+
+    def body():
+        with db.connect() as session:
+            db.init(session)
+            ids = [_catalog(session, "K", f"v{i}", f"https://loja.com/k{i}").id for i in range(4)]
+
+        def dies_after_first(sites):
+            urls = [u for s in sites for u in s["urls"]]
+            yield Scraped("loja.com", urls[0]["url"], "T", 50, variation_id=urls[0]["variation_id"])
+            raise SystemExit("processo morto")
+
+        monkeypatch.setattr("app.scraping.cycle.scrape_all", dies_after_first)
+        with pytest.raises(SystemExit):
+            run_cycle()
+        with db.connect() as session:
+            first = session.get(Variation, ids[0])
+            assert first.last_price_cents == 5000  # gravado antes de morrer
+            due = [v.id for v in db.due_variations(session, 10)]
+            assert due == ids[2:]  # o 2º ficou reservado; o próximo lote pega outras
+
+    _with_fresh_db(body)

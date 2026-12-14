@@ -22,6 +22,7 @@ from app.database.repository import (  # noqa: F401
     insert_deal,
     kv_get,
     kv_set,
+    lease,
     due_variations,
     queue_status,
     recent_alerted_deal,
