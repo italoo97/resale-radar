@@ -7,14 +7,14 @@ from __future__ import annotations
 import json
 from urllib.parse import urlparse
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app import config
 from app.core.matching import clean_gtin, normalize
 from app.core.pricing import ChannelResult, PriceAssessment, to_brl, to_cents
 from app.database.models import AuditLog, Deal, Kv, MarketQuote, PriceHistory, Product, Variation
-from app.database.session import ago, now
+from app.database.session import ago, ahead, now
 
 
 def store_from_url(url: str) -> str:
@@ -96,13 +96,50 @@ def update_variation(session: Session, variation_id: int, *, actor: str = "syste
     return v
 
 
-def list_active_variations(session: Session) -> list[Variation]:
-    """Fonte do ciclo: habilitadas e não arquivadas."""
+def _active():
+    return (Variation.enabled.is_(True), Variation.archived_at.is_(None))
+
+
+def due_variations(session: Session, limit: int) -> list[Variation]:
+    """Fila de verificação: nunca verificadas primeiro, depois as mais atrasadas."""
     return list(session.scalars(
         select(Variation)
-        .where(Variation.enabled.is_(True), Variation.archived_at.is_(None))
-        .order_by(Variation.id)
+        .where(*_active(), or_(Variation.next_check_at.is_(None), Variation.next_check_at <= now()))
+        .order_by(Variation.next_check_at.is_not(None), Variation.next_check_at, Variation.id)
+        .limit(limit)
     ).all())
+
+
+def _schedule(v: Variation, *, failed: bool) -> None:
+    """Próxima verificação. Erro seguido espera mais (2x, 4x, 8x, 16x; no máximo 24 h)."""
+    minutes = config.CHECK_INTERVAL_MIN
+    if failed:
+        minutes = min(minutes * 2 ** min(v.consecutive_failures, 4), 24 * 60)
+    v.next_check_at = ahead(minutes=minutes)
+
+
+def queue_status(session: Session) -> dict:
+    ts = now()
+    base = select(func.count()).select_from(Variation).where(*_active())
+    count = lambda *w: int(session.scalar(base.where(*w)) or 0)  # noqa: E731
+    due = count(or_(Variation.next_check_at.is_(None), Variation.next_check_at <= ts))
+    per_hour = config.CHECK_BATCH_SIZE * 12  # lote a cada 5 min
+    return {
+        "active": count(),
+        "never_checked": count(Variation.last_status == "never"),
+        "due_now": due,
+        "failing": count(Variation.last_status == "error"),
+        "out_of_stock": count(Variation.last_status == "out_of_stock"),
+        "disabled_by_failures": int(session.scalar(
+            select(func.count()).select_from(Variation).where(
+                Variation.enabled.is_(False), Variation.archived_at.is_(None),
+                Variation.consecutive_failures >= config.MAX_FAILURES)) or 0),
+        "oldest_due_at": session.scalar(
+            select(func.min(Variation.next_check_at)).where(*_active(), Variation.next_check_at <= ts)),
+        "last_seen_at": session.scalar(select(func.max(Variation.last_seen_at))),
+        "checks_per_hour": per_hour,
+        "minutes_to_drain": round(due / per_hour * 60) if due else 0,
+    }
 
 
 def record_observation(session: Session, variation_id: int, price: float, *,
@@ -117,6 +154,7 @@ def record_observation(session: Session, variation_id: int, price: float, *,
     v.last_seen_at = ts
     v.last_status = "ok"
     v.consecutive_failures = 0
+    _schedule(v, failed=False)
     v.updated_at = ts
     if title:
         v.title = title[:300]
@@ -136,6 +174,7 @@ def record_failure(session: Session, variation_id: int, status: str) -> Variatio
     v.last_status = status
     v.consecutive_failures += 1
     v.updated_at = now()
+    _schedule(v, failed=status == "error")
     if status == "error" and v.consecutive_failures >= config.MAX_FAILURES:
         v.enabled = False
         v.updated_by = "cycle"

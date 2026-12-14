@@ -88,6 +88,7 @@ class Variation(Base):
         Index("ix_var_product", "product_id"),
         Index("ix_var_gtin", "gtin"),
         Index("ix_var_active", "enabled", "archived_at"),
+        Index("ix_var_due", "next_check_at"),
         Index("ix_var_updated", "updated_at"),
         {"sqlite_autoincrement": True},
     )
@@ -105,6 +106,8 @@ class Variation(Base):
     target_price_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_price_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_seen_at: Mapped[str | None] = mapped_column(UTCDateTime, nullable=True)
+    # Fila de verificação: NULL = nunca verificada (vai na frente); senão, quando checar de novo.
+    next_check_at: Mapped[str | None] = mapped_column(UTCDateTime, nullable=True)
     last_status: Mapped[str] = mapped_column(String(20), nullable=False, default="never")
     consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

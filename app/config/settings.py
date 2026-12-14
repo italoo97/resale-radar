@@ -28,9 +28,11 @@ DATABASE_URL = os.getenv("DATABASE_URL", "")
 SITES_FILE = os.getenv("SITES_FILE", str(BASE_DIR / "config" / "sites.yaml"))
 
 # Agendamento
-HUNT_INTERVAL_MIN = _i("HUNT_INTERVAL_MIN", 60)
-# Tempo máximo de um ciclo; passou disso, o processo do ciclo (e o Chromium) é morto.
-CYCLE_TIMEOUT_MIN = _i("CYCLE_TIMEOUT_MIN", 50)
+# Fila de verificação: o Cron chama a cada 5 min e cada chamada processa um lote.
+CHECK_INTERVAL_MIN = _i("CHECK_INTERVAL_MIN", 60)   # cada variação é checada a cada N min
+CHECK_BATCH_SIZE = _i("CHECK_BATCH_SIZE", 25)       # variações por lote (~4 min de navegador)
+# Tempo máximo de um lote; passou disso, o processo do ciclo (e o Chromium) é morto.
+CYCLE_TIMEOUT_MIN = _i("CYCLE_TIMEOUT_MIN", 15)
 
 # Motor 1 — quando um preço é considerado "abaixo do normal"
 DROP_PCT = _f("DROP_PCT", 0.20)            # 20% abaixo da mediana histórica (ou do mercado)

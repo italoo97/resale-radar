@@ -139,6 +139,7 @@ def test_every_tool_has_schema_title_and_annotations():
     assert {t.name for t in tools} == {
         "register_product", "register_variation", "update_variation", "search_catalog",
         "list_catalog", "list_deals", "get_price_history", "run_hunt_once", "test_telegram",
+        "bulk_register_variations", "get_queue_status",
     }
     for t in tools:
         assert t.output_schema, t.name
@@ -171,3 +172,25 @@ def test_end_to_end_client_sees_error_code_and_toon():
 def test_toon_quotes_ambiguous_strings():
     out = to_toon({"items": [{"a": "x,y", "b": "true", "c": None, "d": 1.5}]}, "items")
     assert out == 'items[1]{a,b,c,d}:\n  "x,y","true",null,1.5'
+
+
+def test_bulk_register_reports_each_item_and_queues_new_ones():
+    from app.mcp.service import bulk_register_variations, get_queue_status
+
+    items = [
+        {"product": "Air Fryer", "name": "4L", "url": "https://loja.com/af4", "target_price": 300},
+        {"product": "air  fryer", "name": "5L", "url": "https://loja.com/af5"},   # mesmo produto
+        {"product": "Air Fryer", "name": "4L", "url": "https://loja.com/af4"},    # repetido
+        {"product": "TV", "name": "x", "url": "file:///etc/passwd"},              # inválido
+        {"product": "", "name": "x", "url": "https://loja.com/y"},                # sem produto
+    ]
+    out = bulk_register_variations(items)
+    assert (out["created"], out["existing"], out["failed"]) == (2, 1, 2)
+    assert out["results"][0]["product_id"] == out["results"][1]["product_id"]
+    assert out["results"][2]["created"] is False
+    assert [r["error"]["code"] for r in out["results"] if not r["ok"]] == ["invalid_argument"] * 2
+    q = get_queue_status()
+    assert q["active"] == 2 and q["never_checked"] == 2 and q["due_now"] == 2
+    with pytest.raises(ToolError) as e:
+        bulk_register_variations([items[0]] * 51)
+    assert _code(e) == "invalid_argument"

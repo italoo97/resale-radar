@@ -36,6 +36,8 @@ Modelo: **produto → variação (uma loja + link + último preço) → históri
 | `register_product` | escrita | produto principal; idempotente por nome (ignora maiúsculas/acentos) |
 | `register_variation` | escrita | variação numa loja: nome, URL pública, GTIN e preço-alvo opcionais; idempotente pela URL |
 | `update_variation` | escrita | preço-alvo, ligar/desligar, arquivar (sem apagar histórico) |
+| `bulk_register_variations` | escrita | até 50 variações por chamada (produto criado pelo nome), resultado por item; novas entram na frente da fila |
+| `get_queue_status` | leitura | fila de verificação: nunca verificadas, atrasadas, falhando, tempo para zerar |
 | `search_catalog` | leitura | texto, GTIN, URL ou loja; paginado |
 | `list_catalog` | leitura | produtos com variações; paginado |
 | `list_deals` | leitura | oportunidades com preço normal/mínimo/mercado e revenda; `format=json\|toon\|csv` |

@@ -4,21 +4,21 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from app.core.pricing import to_brl
-from app.database.repository import list_active_variations
+from app.database.repository import due_variations
 
 DEFAULT_DELAY = [3, 8]
 DEFAULT_MODE = "jsonld"
 
 
-def active_variation_dicts(session: Session) -> list[dict]:
-    """Variações ativas como alvos do scraper."""
+def due_variation_dicts(session: Session, limit: int) -> list[dict]:
+    """Próximo lote da fila de verificação, como alvos do scraper."""
     return [{
         "variation_id": v.id,
         "site": v.store,
         "url": v.url,
         "title": v.title,
         "target_price": to_brl(v.target_price_cents),
-    } for v in list_active_variations(session)]
+    } for v in due_variations(session, limit)]
 
 
 def as_site_jobs(targets: list[dict]) -> list[dict]:

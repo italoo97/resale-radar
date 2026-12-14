@@ -8,14 +8,14 @@ workers_dev = true
 [vars]
 SERVICE = "ofertas"
 STAGE = "r2-backup"
-LOCK_TTL_SECONDS = "3300"
+LOCK_TTL_SECONDS = "900"
 REALERT_HOURS = "24"
 BACKUP_RETAIN_COUNT = "7"
 BACKUP_PREFIX = "backups"
 
-# Hunt horário + retenção R2 diária 03:15 UTC.
+# Fila de verificação a cada 5 min (cada disparo = um lote) + retenção R2 diária 03:15 UTC.
 [triggers]
-crons = ["0 * * * *", "15 3 * * *"]
+crons = ["*/5 * * * *", "15 3 * * *"]
 
 [[d1_databases]]
 binding = "DB"
